@@ -1,6 +1,7 @@
 // Calls to the server functions (Vercel /api), authenticated with the Firebase ID token.
 import { auth } from './firebase';
 import type { User } from '../types';
+import type { ConnectDashboard } from '../domain/connect/payload';
 
 async function authedPost<T>(path: string, body: unknown): Promise<T> {
   const user = auth.currentUser;
@@ -44,4 +45,41 @@ export function deleteStaffAccount(userId: string) {
 // Before an import: tickets of the file already handled by a sector the user cannot see
 export function ticketOwners(ticketNumbers: string[]) {
   return authedPost<{ owners: Record<string, string> }>('/api/ticket-owners', { ticketNumbers });
+}
+
+async function authedGet<T>(path: string): Promise<T> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Session expirée, veuillez vous reconnecter.');
+  const res = await fetch(path, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+  return data as T;
+}
+
+// ---- Suivi Connect (/api/connect)
+export function connectDashboard() {
+  return authedGet<ConnectDashboard>('/api/connect');
+}
+
+/** Sends the export rows in chunks (the server stores them), then finishes the import. */
+export async function connectImport(filename: string, rows: Record<string, string>[], onProgress: (done: number) => void) {
+  const headers = rows.length ? Object.keys(rows[0]) : [];
+  const { importId, chunkRows } = await authedPost<{ importId: string; chunkRows: number }>('/api/connect', { action: 'IMPORT_START', filename, rowCount: rows.length, headers });
+  for (let i = 0; i * chunkRows < rows.length; i++) {
+    await authedPost('/api/connect', { action: 'IMPORT_CHUNK', importId, index: i, rows: rows.slice(i * chunkRows, (i + 1) * chunkRows) });
+    onProgress(Math.min(rows.length, (i + 1) * chunkRows));
+  }
+  return authedPost<{ votesAdded: number }>('/api/connect', { action: 'IMPORT_FINISH', importId });
+}
+
+export function connectCorrection(scope: 'ticket' | 'quartier', key: string, cible: string, note: string) {
+  return authedPost<{ tickets: number }>('/api/connect', { action: 'CORRECTION', scope, key, cible, note });
+}
+
+export function connectCancelCorrection(scope: 'ticket' | 'quartier', key: string) {
+  return authedPost('/api/connect', { action: 'CORRECTION_CANCEL', scope, key });
+}
+
+export function connectExportRows(refs: string[]) {
+  return authedPost<{ rows: Record<string, string>[] }>('/api/connect', { action: 'EXPORT', refs });
 }

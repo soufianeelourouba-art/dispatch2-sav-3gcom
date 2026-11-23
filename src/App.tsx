@@ -14,6 +14,7 @@ import { TicketHistoryModal } from './components/TicketHistoryModal';
 import { LoginView } from './components/auth/LoginView';
 import { TechnicianMobilePortal } from './components/technician/TechnicianMobilePortal';
 import { PrestationsView } from './components/prestations/PrestationsView';
+import { ConnectView } from './components/connect/ConnectView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(store.getCurrentUser());
@@ -120,6 +121,10 @@ export default function App() {
               <TechniciensView currentUser={currentUser} />
             )}
 
+            {activeTab === 'connect' && (
+              <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
+            )}
+
             {activeTab === 'prestations' && (
               <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
@@ -138,6 +143,10 @@ export default function App() {
           <>
             {activeTab === 'manager-dashboard' && (
               <ManagerDashboardView onOpenTicketHistory={t => setInspectedTicket(t)} />
+            )}
+
+            {activeTab === 'connect' && (
+              <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
             {activeTab === 'prestations' && (
