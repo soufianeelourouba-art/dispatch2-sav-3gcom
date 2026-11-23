@@ -7,7 +7,7 @@ import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
 import { HORS_ZONE, isDegroupage } from '../../domain/connect/connectTickets';
 import { sectorColor } from '../../domain/connect/colors';
 import type { ConnectDashboard, ConnectRow, CorrectionRow } from '../../domain/connect/payload';
-import { VolumeCards, type ActiviteFiltre, type EtatFiltre, type VolumeGroup } from './VolumeCards';
+import { VolumeCards, type ActiviteFiltre, type EtatFiltre, type ReseauFiltre, type VolumeGroup } from './VolumeCards';
 import { SectorMap } from './SectorMap';
 import { ConnectTicketList } from './ConnectTicketList';
 import { ReassignDialog, type ReassignRequest } from './ReassignDialog';
@@ -82,19 +82,21 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
     return (!q || fold(`${t.ref} ${t.adresse} ${t.technicien} ${t.etape}`).includes(q))
       && (!statut || t.statut === statut)
       && (!attente || t.attenteChez === attente)
-      && (!ecartOnly || t.ecart)
-      && (!operateur || (operateur === 'Dégroupage' ? isDegroupage(t.reseau) : t.reseau === operateur));
-  }, [search, statut, attente, ecartOnly, operateur]);
+      && (!ecartOnly || t.ecart);
+  }, [search, statut, attente, ecartOnly]);
+  const matchesReseau = useCallback((t: ConnectRow) =>
+    !operateur || (operateur === 'Dégroupage' ? isDegroupage(t.reseau) : t.reseau === operateur), [operateur]);
 
-  // Cards: every open ticket in zone (with the search filters), so that SAV and NA are always both visible
+  // Cards: every open ticket in zone (with the search filters, not the network one), so that SAV / NA and IAM /
+  // unbundling are always all visible
   const cardBase = useMemo(() => tickets.filter(t => !t.horsZone && matches(t)), [tickets, matches]);
-  const horsZoneCount = useMemo(() => tickets.filter(t => t.horsZone && matches(t)).length, [tickets, matches]);
+  const horsZoneCount = useMemo(() => tickets.filter(t => t.horsZone && matches(t) && matchesReseau(t)).length, [tickets, matches, matchesReseau]);
 
   // Map and list: the activity and state chosen
   const filtered = useMemo(() => tickets.filter(t =>
     (etat === 'hors zone' ? t.horsZone : !t.horsZone && (etat === 'ouverts' || t.etat === etat))
     && (activite === 'toutes' || t.activite === activite)
-    && matches(t)), [tickets, etat, activite, matches]);
+    && matches(t) && matchesReseau(t)), [tickets, etat, activite, matches, matchesReseau]);
 
   const visibleDcs = useMemo(() => {
     const known = Object.keys(DC_SECTORS);
@@ -131,11 +133,12 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   const doubts = tickets.filter(t => t.confiance === 'à vérifier' && !t.horsZone).length;
   const absentCount = data?.gaps.filter(g => g.kinds.includes('ABSENT_DISPATCH')).length ?? 0;
 
-  const pick = (level: 'dc' | 'secteur') => (key: string, a: ActiviteFiltre, e: EtatFiltre) => {
+  const pick = (level: 'dc' | 'secteur') => (key: string, a: ActiviteFiltre, e: EtatFiltre, r: ReseauFiltre) => {
     if (level === 'dc') { setDc(key); setSecteur(null); } else { setSecteur(key); }
     setQuartier(null);
     setActivite(a);
     setEtat(e);
+    setOperateur(r);
   };
 
   const openReassignTicket = (t: ConnectRow) => setReassign({ ticket: t, zoneTickets: t.zone ? tickets.filter(x => x.zone === t.zone) : [t] });
@@ -307,8 +310,8 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
 
           {/* 1. Three DC (or the sectors of the chosen DC) */}
           {!dc
-            ? <VolumeCards groups={dcGroups} selected={null} filter={{ activite, etat }} onOpen={k => { setDc(k); setSecteur(null); setQuartier(null); }} onPick={pick('dc')} />
-            : <VolumeCards groups={sectorGroups} selected={secteur} filter={{ activite, etat }} onPick={pick('secteur')} />}
+            ? <VolumeCards groups={dcGroups} selected={null} filter={{ activite, etat, reseau: operateur === 'IAM' || operateur === 'Dégroupage' ? operateur : '' }} onOpen={k => { setDc(k); setSecteur(null); setQuartier(null); }} onPick={pick('dc')} />
+            : <VolumeCards groups={sectorGroups} selected={secteur} filter={{ activite, etat, reseau: operateur === 'IAM' || operateur === 'Dégroupage' ? operateur : '' }} onPick={pick('secteur')} />}
 
           {/* Filters of the map and the list */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-2 text-xs">

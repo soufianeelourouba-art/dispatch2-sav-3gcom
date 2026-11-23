@@ -16,12 +16,10 @@ export interface VolumeGroup {
 
 export type ActiviteFiltre = 'toutes' | 'SAV' | 'Production';
 export type EtatFiltre = 'ouverts' | 'en cours' | 'litige' | 'hors zone';
+export type ReseauFiltre = '' | 'IAM' | 'Dégroupage';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
-const ROWS: { key: 'SAV' | 'Production'; label: string; operateurs: Operateur[] }[] = [
-  { key: 'SAV', label: 'SAV', operateurs: ['IAM', 'Dégroupage'] },
-  { key: 'Production', label: 'NA', operateurs: ['IAM', 'Inwi', 'Orange'] },
-];
+const isIam = (t: ConnectRow) => t.reseau === 'IAM';
 
 /**
  * One card per DC (or sector): SAV and NA tickets in instance / litige, then IAM vs unbundling (Inwi,
@@ -30,20 +28,20 @@ const ROWS: { key: 'SAV' | 'Production'; label: string; operateurs: Operateur[] 
 export const VolumeCards: React.FC<{
   groups: VolumeGroup[];
   selected: string | null;
-  filter: { activite: ActiviteFiltre; etat: EtatFiltre };
+  filter: { activite: ActiviteFiltre; etat: EtatFiltre; reseau: ReseauFiltre };
   onOpen?: (key: string) => void;
-  onPick: (key: string, activite: ActiviteFiltre, etat: EtatFiltre) => void;
+  onPick: (key: string, activite: ActiviteFiltre, etat: EtatFiltre, reseau: ReseauFiltre) => void;
 }> = ({ groups, selected, filter, onOpen, onPick }) => (
   <div className={`grid grid-cols-1 gap-3 ${groups.length > 3 ? 'md:grid-cols-2 xl:grid-cols-3' : 'lg:grid-cols-3'}`}>
     {groups.map(g => {
       const active = selected === g.key;
       const late = g.tickets.filter(t => t.etat === 'en cours' && (t.attenteJours ?? 0) >= 7).length;
-      const cell = (activite: ActiviteFiltre, etat: EtatFiltre, n: number, tone: string) => {
-        const on = active && filter.activite === activite && filter.etat === etat;
+      const cell = (activite: ActiviteFiltre, etat: EtatFiltre, reseau: ReseauFiltre, n: number, tone: string) => {
+        const on = active && filter.activite === activite && filter.etat === etat && filter.reseau === reseau;
         return (
           <button
             type="button"
-            onClick={e => { e.stopPropagation(); onPick(g.key, activite, etat); }}
+            onClick={e => { e.stopPropagation(); onPick(g.key, activite, etat, reseau); }}
             className={`w-full text-right px-2 py-1 rounded-lg tabular-nums font-bold transition-colors ${on ? 'bg-brand-navy-900 text-white' : `${tone} hover:bg-slate-100`}`}
             title="Afficher ces tickets sur la carte et dans la liste"
           >
@@ -54,7 +52,7 @@ export const VolumeCards: React.FC<{
       return (
         <div key={g.key} className={`bg-white rounded-2xl border p-4 ${active ? 'border-brand-navy-900 ring-2 ring-brand-navy-700/20' : 'border-slate-200/80'}`}
           style={g.color ? { borderTopColor: g.color, borderTopWidth: 4 } : undefined}>
-          <button type="button" onClick={() => (onOpen ? onOpen(g.key) : onPick(g.key, 'toutes', 'ouverts'))}
+          <button type="button" onClick={() => (onOpen ? onOpen(g.key) : onPick(g.key, 'toutes', 'ouverts', ''))}
             className="w-full flex items-start justify-between gap-2 text-left group">
             <span>
               <span className="flex items-center gap-2 font-bold text-slate-900 text-base">
@@ -80,30 +78,31 @@ export const VolumeCards: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {ROWS.map(r => {
-                const list = g.tickets.filter(t => t.activite === r.key);
-                const enCours = list.filter(t => t.etat === 'en cours').length;
-                const litige = list.filter(t => t.etat === 'litige').length;
+              {(['SAV', 'Production'] as const).map(act => {
+                const all = g.tickets.filter(t => t.activite === act);
+                const line = (label: React.ReactNode, reseau: ReseauFiltre, list: ConnectRow[], main: boolean) => {
+                  const enCours = list.filter(t => t.etat === 'en cours').length;
+                  const litige = list.filter(t => t.etat === 'litige').length;
+                  return (
+                    <tr key={reseau || 'all'} className={main ? 'border-t border-slate-200' : ''}>
+                      <td className={main ? 'pt-1.5 font-bold text-slate-800' : 'pl-3 text-[12px] text-slate-600'}>{label}</td>
+                      <td className={main ? 'pt-1.5' : ''}>{cell(act, 'en cours', reseau, enCours, main ? 'text-sky-700' : 'text-sky-600 font-semibold')}</td>
+                      <td className={main ? 'pt-1.5' : ''}>{cell(act, 'litige', reseau, litige, litige ? 'text-rose-600' : 'text-slate-300')}</td>
+                      <td className={main ? 'pt-1.5' : ''}>{cell(act, 'ouverts', reseau, list.length, 'text-slate-900')}</td>
+                    </tr>
+                  );
+                };
+                const deg = all.filter(t => !isIam(t));
+                const inwi = deg.filter(t => t.reseau === 'Inwi' && t.etat === 'en cours').length;
+                const orange = deg.filter(t => t.reseau === 'Orange' && t.etat === 'en cours').length;
                 return (
-                  <React.Fragment key={r.key}>
-                    <tr className="border-t border-slate-100">
-                      <td className="py-1 font-bold text-slate-700">{r.label}</td>
-                      <td>{cell(r.key, 'en cours', enCours, 'text-sky-700')}</td>
-                      <td>{cell(r.key, 'litige', litige, litige ? 'text-rose-600' : 'text-slate-300')}</td>
-                      <td>{cell(r.key, 'ouverts', list.length, 'text-slate-900')}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan={4} className="pb-1.5 text-[11px] text-slate-500">
-                        {r.operateurs.map((o, i) => (
-                          <span key={o}>
-                            {i > 0 && ' · '}
-                            {o === 'IAM' ? 'IAM' : o === 'Dégroupage' ? 'Dégroupage' : o}{' '}
-                            <b className="text-slate-800 tabular-nums">{fmt(list.filter(t => t.reseau === o).length)}</b>
-                          </span>
-                        ))}
-                        {r.key === 'Production' && <span className="text-slate-400"> (dégroupage {fmt(list.filter(t => t.reseau !== 'IAM').length)})</span>}
-                      </td>
-                    </tr>
+                  <React.Fragment key={act}>
+                    {line(act === 'SAV' ? 'SAV' : 'NA', '', all, true)}
+                    {line('dont IAM', 'IAM', all.filter(isIam), false)}
+                    {line(
+                      <span>dont Dégroupage{act === 'Production' && <span className="block text-[10px] text-slate-400">instance : Inwi {fmt(inwi)} · Orange {fmt(orange)}</span>}</span>,
+                      'Dégroupage', deg, false,
+                    )}
                   </React.Fragment>
                 );
               })}
