@@ -3,7 +3,12 @@ import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
-import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
+import productionConfig from '../firebase-applet-config.json' with { type: 'json' };
+import testConfig from '../firebase-config.test.json' with { type: 'json' };
+
+// FIREBASE_ENV=test → test project (gcom-dispatch-sav-test); production otherwise.
+const firebaseConfig = process.env.FIREBASE_ENV === 'test' ? testConfig : productionConfig;
+console.log(`[admin] projet Firebase : ${firebaseConfig.projectId}`);
 
 export { firebaseConfig };
 

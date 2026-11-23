@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, configDefaults} from 'vitest/config';
 
 export default defineConfig(() => {
   return {
@@ -10,6 +10,10 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    // The integration kit (reference prototypes, business data) is not part of the app
+    test: {
+      exclude: [...configDefaults.exclude, 'integration-kit/**'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

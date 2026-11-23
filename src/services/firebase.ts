@@ -5,7 +5,13 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import productionConfig from '../../firebase-applet-config.json';
+import testConfig from '../../firebase-config.test.json';
+
+// Production by default. VITE_FIREBASE_ENV=test (local .env.local, Vercel previews) uses the
+// separate test project, so trials never touch the production data.
+export const isTestEnvironment = import.meta.env.VITE_FIREBASE_ENV === 'test';
+const firebaseConfig = isTestEnvironment ? testConfig : productionConfig;
 
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();

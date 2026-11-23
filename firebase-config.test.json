@@ -1,0 +1,9 @@
+{
+  "projectId": "gcom-dispatch-sav-test",
+  "appId": "1:39363918772:web:b78c2fa57b2e8a272090e1",
+  "apiKey": "AIzaSyBsS1HK9JmwqvVBPBQYMXDhFDw1ZvQpf7U",
+  "authDomain": "gcom-dispatch-sav-test.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "gcom-dispatch-sav-test.firebasestorage.app",
+  "messagingSenderId": "39363918772"
+}

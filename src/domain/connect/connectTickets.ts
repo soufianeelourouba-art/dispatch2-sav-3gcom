@@ -1,0 +1,161 @@
+// Connect "suivi FTTH" export: one row per ticket → activity, tracking state, true sector, gap with
+// the Connect sector label, then the operations team's corrections (ticket, then quartier).
+// Port of the validated prototype (integration-kit/SPEC.md §2). Pure module: the file itself is read
+// by the caller (browser or script) with XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false }).
+import {
+  activity, assignSector, labelSector, locate, parseAddress, zoneKey,
+  type Assignment, type Location, type Referentiel,
+} from './sectorRules.js';
+
+export type Etat = 'en cours' | 'litige' | 'clos';
+export type ConnectConfiance = Assignment['confiance'] | 'corrigé';
+
+export interface ConnectTicket {
+  ref: string;
+  dateReception: string;
+  type: string;
+  activite: 'Production' | 'SAV';
+  statut: string;
+  etat: Etat;
+  etape: string;
+  attenteChez: string;
+  attenteJours: number | null;
+  avancement: string;
+  technicien: string;
+  operateur: string;
+  adresse: string;
+  dc: string;
+  /** DC|arrondissement|quartier key (null when the address cannot be read) */
+  zone: string | null;
+  commune: string;
+  quartier: string;
+  secteurConnect: string;
+  /** Sector computed by the referentiel, before corrections */
+  secteurAuto: string | null;
+  confianceAuto: Assignment['confiance'];
+  methodeAuto: string;
+  /** Effective sector (after corrections) */
+  secteur: string | null;
+  confiance: ConnectConfiance;
+  methode: string;
+  horsZone: boolean;
+  /** Scope of the correction applied, if any */
+  correction: 'ticket' | 'quartier' | null;
+  /** The Connect label names a sector different from the true sector */
+  ecart: boolean;
+  loc: Location | null;
+  raw: Record<string, string>;
+}
+
+/**
+ * Tracking state from the Connect status:
+ * - litige: suspended, frozen ("Gelée") or failed (… NOK) — never "en cours";
+ * - clos: closed, finished, cancelled, intervention finished (OK);
+ * - en cours: everything else (new, in progress, planned, waiting for qualification, PBC…).
+ */
+export function etatOf(statut: string): Etat {
+  if (/nok|suspendu|gel[ée]e/i.test(statut)) return 'litige';
+  if (/^(clos|termin|annul|intervention termin)/i.test(statut.trim())) return 'clos';
+  return 'en cours';
+}
+
+export const REQUIRED_CONNECT_COLUMNS = ['Direction Commerciale', 'Adresse', 'Type', 'Statut'];
+
+export function missingConnectColumns(headers: string[]): string[] {
+  return REQUIRED_CONNECT_COLUMNS.filter(h => !headers.includes(h));
+}
+
+export function readConnectRows(rows: Record<string, string>[], ref: Referentiel): ConnectTicket[] {
+  return rows.map((r): ConnectTicket => {
+    const a = assignSector(ref, r['Direction Commerciale'], r['Adresse']);
+    const addr = parseAddress(r['Adresse']);
+    const days = Number(String(r['En attente depuis (jours)']).replace(',', '.'));
+    const statut = String(r['Statut'] ?? '') || '(vide)';
+    const t: ConnectTicket = {
+      ref: String(r['Réf commande'] ?? ''),
+      dateReception: String(r['Date réception commande'] ?? ''),
+      type: String(r['Type'] ?? ''),
+      activite: activity(r['Type']),
+      statut,
+      etat: etatOf(statut),
+      etape: String(r['Étape en cours'] ?? ''),
+      attenteChez: String(r['En attente chez'] ?? ''),
+      attenteJours: r['En attente depuis (jours)'] === '' || Number.isNaN(days) ? null : days,
+      avancement: String(r['% Avancement'] ?? ''),
+      technicien: String(r['Technicien'] ?? ''),
+      operateur: String(r['Opérateur'] ?? ''),
+      adresse: String(r['Adresse'] ?? ''),
+      dc: String(r['Direction Commerciale'] ?? '').trim(),
+      zone: addr ? zoneKey(r['Direction Commerciale'], addr.commune, addr.quartier) : null,
+      commune: addr?.commune ?? '',
+      quartier: addr?.quartier ?? '',
+      secteurConnect: String(r['Secteur'] ?? ''),
+      secteurAuto: a.secteur,
+      confianceAuto: a.confiance,
+      methodeAuto: a.methode,
+      secteur: a.secteur,
+      confiance: a.confiance,
+      methode: a.methode,
+      horsZone: false,
+      correction: null,
+      ecart: false,
+      loc: locate(ref, r['Adresse']),
+      raw: r,
+    };
+    return withEcart(t);
+  });
+}
+
+function withEcart(t: ConnectTicket): ConnectTicket {
+  const connect = labelSector(t.secteurConnect);
+  return { ...t, ecart: Boolean(connect && t.secteur && connect !== t.secteur) };
+}
+
+// ---- Corrections (stored in the database, shared by every user)
+
+export const HORS_ZONE = 'HORS_ZONE';
+
+export interface CorrectionEntry {
+  /** Target sector (same DC), or HORS_ZONE */
+  cible: string;
+  note: string;
+  /** ISO date of the correction */
+  date: string;
+}
+
+/** Active corrections: by Connect order reference, and by DC|arrondissement|quartier key. */
+export interface CorrectionSet {
+  tickets: Record<string, CorrectionEntry>;
+  quartiers: Record<string, CorrectionEntry>;
+}
+
+export const emptyCorrections = (): CorrectionSet => ({ tickets: {}, quartiers: {} });
+
+/** Ticket correction first, then quartier, otherwise the computed sector. HORS_ZONE keeps the computed sector. */
+export function applyCorrections(tickets: ConnectTicket[], c: CorrectionSet): ConnectTicket[] {
+  return tickets.map(t => {
+    const byTicket = c.tickets[t.ref];
+    const byZone = t.zone ? c.quartiers[t.zone] : undefined;
+    const e = byTicket ?? byZone;
+    if (!e) return t;
+    const portee = byTicket ? 'ticket' : 'quartier';
+    const date = new Date(e.date).toLocaleDateString('fr-FR');
+    if (e.cible === HORS_ZONE) {
+      return withEcart({ ...t, secteur: t.secteurAuto, confiance: t.confianceAuto, methode: `Mis hors zone (${portee}) le ${date}`, horsZone: true, correction: portee });
+    }
+    return withEcart({ ...t, secteur: e.cible, confiance: 'corrigé', methode: `Réaffecté (${portee}) le ${date}${e.note ? ` : ${e.note}` : ''}`, horsZone: false, correction: portee });
+  });
+}
+
+/** Excel export rows: true sector and computed columns first, then the original Connect columns. */
+export function exportRows(tickets: ConnectTicket[]): Record<string, string>[] {
+  return tickets.map(t => ({
+    'Vrai secteur': t.horsZone ? 'Hors zone' : t.secteur ?? '(non classé)',
+    'Activité': t.activite,
+    'État': t.etat,
+    'Confiance secteur': t.confiance,
+    'Méthode': t.methode,
+    'Écart avec Connect': t.ecart ? 'Oui' : '',
+    ...t.raw,
+  }));
+}

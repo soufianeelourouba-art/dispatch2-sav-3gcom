@@ -10,3 +10,11 @@ coverage/
 
 # Local Firestore backups (personal data)
 backups/
+
+# Business data: never published (the GitHub repository is public)
+integration-kit/
+*.kmz
+*.kml
+*.geojson
+suivi-ftth-connect*.xlsx
+~$*
