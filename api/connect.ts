@@ -70,9 +70,9 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
       },
     }));
 
-  // Orienteurs see the tickets of their sectors (true sector after corrections)
+  // Open tickets only (closed ones are not shown on the screen); orienteurs: their sectors (true sector after corrections)
   const rows: ConnectRow[] = tickets
-    .filter(t => visible(scope, t.secteur))
+    .filter(t => t.etat !== 'clos' && visible(scope, t.secteur))
     .map(({ raw, ...t }) => t);
 
   const sectorContacts: Record<string, string[]> = {};

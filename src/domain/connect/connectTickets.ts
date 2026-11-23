@@ -8,6 +8,23 @@ import {
 } from './sectorRules.js';
 
 export type Etat = 'en cours' | 'litige' | 'clos';
+
+/** Network operator of the ticket: IAM, or unbundling ("dégroupage") with the operator when Connect gives it. */
+export type Operateur = 'IAM' | 'Inwi' | 'Orange' | 'Dégroupage';
+
+/**
+ * NA (raccordement) tickets carry the operator ("Maroc Telecom", "Inwi", "Orange Maroc"); SAV tickets don't,
+ * but their Type says IAM or Dégroupage ("SAV FTTH IAM" / "SAV FTTH Dégroupage").
+ */
+export function operateurOf(type: string, operateur: string): Operateur {
+  const op = String(operateur ?? '').toLowerCase();
+  if (/inwi/.test(op)) return 'Inwi';
+  if (/orange/.test(op)) return 'Orange';
+  if (/maroc telecom|iam/.test(op)) return 'IAM';
+  return /d[ée]groupage/i.test(String(type ?? '')) ? 'Dégroupage' : 'IAM';
+}
+
+export const isDegroupage = (o: Operateur) => o !== 'IAM';
 export type ConnectConfiance = Assignment['confiance'] | 'corrigé';
 
 export interface ConnectTicket {
@@ -23,6 +40,8 @@ export interface ConnectTicket {
   avancement: string;
   technicien: string;
   operateur: string;
+  /** IAM or unbundling operator (see operateurOf) */
+  reseau: Operateur;
   adresse: string;
   dc: string;
   /** DC|arrondissement|quartier key (null when the address cannot be read) */
@@ -96,6 +115,7 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       avancement: String(r['% Avancement'] ?? ''),
       technicien: String(r['Technicien'] ?? ''),
       operateur: String(r['Opérateur'] ?? ''),
+      reseau: operateurOf(r['Type'], r['Opérateur']),
       adresse: String(r['Adresse'] ?? ''),
       dc: String(r['Direction Commerciale'] ?? '').trim(),
       zone: addr ? zoneKey(r['Direction Commerciale'], addr.commune, addr.quartier) : null,

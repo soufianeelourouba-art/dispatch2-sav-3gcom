@@ -4,10 +4,10 @@ import type { Ticket, User } from '../../types';
 import { store } from '../../services/storage';
 import { connectCancelCorrection, connectCorrection, connectDashboard, connectExportRows } from '../../services/api';
 import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
-import { HORS_ZONE, type Etat } from '../../domain/connect/connectTickets';
+import { HORS_ZONE, isDegroupage } from '../../domain/connect/connectTickets';
 import { sectorColor } from '../../domain/connect/colors';
 import type { ConnectDashboard, ConnectRow, CorrectionRow } from '../../domain/connect/payload';
-import { GroupCards, type Group } from './GroupCards';
+import { VolumeCards, type ActiviteFiltre, type EtatFiltre, type VolumeGroup } from './VolumeCards';
 import { SectorMap } from './SectorMap';
 import { ConnectTicketList } from './ConnectTicketList';
 import { ReassignDialog, type ReassignRequest } from './ReassignDialog';
@@ -17,32 +17,37 @@ import { CorrectionsPanel } from './CorrectionsPanel';
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 
 type Tab = 'dashboard' | 'gaps' | 'corrections' | 'import';
-type Activite = 'toutes' | 'Production' | 'SAV';
-type EtatFiltre = 'tous' | Etat | 'hors zone';
+type OperateurFiltre = '' | 'IAM' | 'Dégroupage' | 'Inwi' | 'Orange';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 const ETATS: { key: EtatFiltre; label: string }[] = [
-  { key: 'en cours', label: 'En cours' },
+  { key: 'en cours', label: 'Instance' },
   { key: 'litige', label: 'Litige' },
-  { key: 'clos', label: 'Clos' },
-  { key: 'tous', label: 'Tous' },
+  { key: 'ouverts', label: 'Instance + litige' },
   { key: 'hors zone', label: 'Hors zone' },
 ];
+const ACTIVITES: { key: ActiviteFiltre; label: string }[] = [
+  { key: 'SAV', label: 'SAV' },
+  { key: 'Production', label: 'NA' },
+  { key: 'toutes', label: 'SAV + NA' },
+];
 const fmtPeriod = (iso?: string | null) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—');
+const activiteLabel = (a: ActiviteFiltre) => ACTIVITES.find(x => x.key === a)!.label;
 
 /**
- * "Suivi Connect": tickets of the official Connect export by true sector (DC → sector → quartier),
- * reconciliation with the dispatch, corrections shared by every user. Default view: SAV · En cours.
+ * "Suivi Connect": what is still open in the official Connect export (instance or litige — closed tickets
+ * are not shown), by DC then true sector, map, list; reconciliation with the dispatch; shared corrections.
  */
-export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t: Ticket) => void }> = ({ currentUser, onOpenTicketHistory }) => {
+export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t: Ticket) => void }> = ({ onOpenTicketHistory }) => {
   const [data, setData] = useState<ConnectDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
 
-  const [activite, setActivite] = useState<Activite>('SAV');
+  const [activite, setActivite] = useState<ActiviteFiltre>('SAV');
   const [etat, setEtat] = useState<EtatFiltre>('en cours');
+  const [operateur, setOperateur] = useState<OperateurFiltre>('');
   const [statut, setStatut] = useState('');
   const [attente, setAttente] = useState('');
   const [ecartOnly, setEcartOnly] = useState(false);
@@ -67,71 +72,69 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const tickets = data?.tickets ?? [];
+  // Closed tickets are never shown on this screen (the server does not send them)
+  const tickets = useMemo(() => (data?.tickets ?? []).filter(t => t.etat !== 'clos'), [data]);
   const statuts = useMemo(() => [...new Set(tickets.map(t => t.statut))].sort(), [tickets]);
-  const matchesSearch = useCallback((t: ConnectRow) => {
+  const matches = useCallback((t: ConnectRow) => {
     const q = fold(search);
-    return !q || fold(`${t.ref} ${t.adresse} ${t.technicien} ${t.etape}`).includes(q);
-  }, [search]);
+    return (!q || fold(`${t.ref} ${t.adresse} ${t.technicien} ${t.etape}`).includes(q))
+      && (!statut || t.statut === statut)
+      && (!attente || t.attenteChez === attente)
+      && (!ecartOnly || t.ecart)
+      && (!operateur || (operateur === 'Dégroupage' ? isDegroupage(t.reseau) : t.reseau === operateur));
+  }, [search, statut, attente, ecartOnly, operateur]);
 
-  // Cross filters. Hors zone tickets are removed from everything, except in the "Hors zone" filter.
+  // Cards: every open ticket in zone (with the search filters), so that SAV and NA are always both visible
+  const cardBase = useMemo(() => tickets.filter(t => !t.horsZone && matches(t)), [tickets, matches]);
+  const horsZoneCount = useMemo(() => tickets.filter(t => t.horsZone && matches(t)).length, [tickets, matches]);
+
+  // Map and list: the activity and state chosen
   const filtered = useMemo(() => tickets.filter(t =>
-    (etat === 'hors zone' ? t.horsZone : !t.horsZone && (etat === 'tous' || t.etat === etat))
+    (etat === 'hors zone' ? t.horsZone : !t.horsZone && (etat === 'ouverts' || t.etat === etat))
     && (activite === 'toutes' || t.activite === activite)
-    && (!statut || t.statut === statut)
-    && (!attente || t.attenteChez === attente)
-    && (!ecartOnly || t.ecart)
-    && matchesSearch(t)), [tickets, etat, activite, statut, attente, ecartOnly, matchesSearch]);
+    && matches(t)), [tickets, etat, activite, matches]);
 
-  const etatCounts = useMemo(() => {
-    const base = tickets.filter(t => (activite === 'toutes' || t.activite === activite) && (!attente || t.attenteChez === attente) && matchesSearch(t));
-    const inZone = base.filter(t => !t.horsZone);
-    return {
-      'en cours': inZone.filter(t => t.etat === 'en cours').length,
-      litige: inZone.filter(t => t.etat === 'litige').length,
-      clos: inZone.filter(t => t.etat === 'clos').length,
-      tous: inZone.length,
-      'hors zone': base.length - inZone.length,
-    } as Record<EtatFiltre, number>;
-  }, [tickets, activite, attente, matchesSearch]);
-
-  const dcGroups: Group[] = useMemo(() => {
+  const visibleDcs = useMemo(() => {
     const known = Object.keys(DC_SECTORS);
-    const visibleDcs = data?.scope ? known.filter(d => DC_SECTORS[d].some(s => data.scope!.includes(s))) : known;
-    const others = [...new Set(filtered.map(t => fold(t.dc)))].filter(d => !known.includes(d));
-    return [...visibleDcs, ...others].map(d => ({
-      key: d,
-      label: DC_LABELS[d] ?? (d || '(DC vide)'),
-      note: `${DC_SECTORS[d]?.length ?? 0} secteurs`,
-      tickets: filtered.filter(t => fold(t.dc) === d),
-    })).filter(g => g.tickets.length || known.includes(g.key));
-  }, [filtered, data?.scope]);
+    return data?.scope ? known.filter(d => DC_SECTORS[d].some(s => data.scope!.includes(s))) : known;
+  }, [data?.scope]);
 
-  const inDc = useMemo(() => (dc ? filtered.filter(t => fold(t.dc) === dc) : filtered), [filtered, dc]);
-  const sectorGroups: Group[] = useMemo(() => {
+  const dcGroups: VolumeGroup[] = useMemo(() => visibleDcs.map(d => ({
+    key: d,
+    label: DC_LABELS[d] ?? d,
+    note: `${DC_SECTORS[d].length} secteurs`,
+    tickets: cardBase.filter(t => fold(t.dc) === d),
+  })), [visibleDcs, cardBase]);
+
+  const sectorGroups: VolumeGroup[] = useMemo(() => {
     if (!dc) return [];
+    const inDcCards = cardBase.filter(t => fold(t.dc) === dc);
     const names = (DC_SECTORS[dc] ?? []).filter(s => !data?.scope || data.scope.includes(s));
-    const groups: Group[] = names.map(s => {
-      const ts = inDc.filter(t => t.secteur === s);
+    const groups: VolumeGroup[] = names.map(s => {
+      const ts = inDcCards.filter(t => t.secteur === s);
       const doubt = ts.filter(t => t.confiance === 'à vérifier').length;
       return { key: s, label: s, color: sectorColor(s), tickets: ts, note: doubt ? `dont ${fmt(doubt)} à vérifier` : undefined, contacts: data?.sectorContacts[s] ?? [] };
     });
-    const none = inDc.filter(t => !t.secteur);
+    const none = inDcCards.filter(t => !t.secteur);
     if (none.length) groups.push({ key: '__none', label: 'Non classés', note: 'À réaffecter', tickets: none });
     return groups;
-  }, [dc, inDc, data]);
+  }, [dc, cardBase, data]);
 
+  const inDc = useMemo(() => (dc ? filtered.filter(t => fold(t.dc) === dc) : filtered), [filtered, dc]);
   const scope = useMemo(() => (secteur ? inDc.filter(t => (secteur === '__none' ? !t.secteur : t.secteur === secteur)) : inDc), [inDc, secteur]);
   const listed = useMemo(() => (quartier ? scope.filter(t => t.loc?.quartier === quartier) : scope), [scope, quartier]);
   const sortedList = useMemo(() => [...listed].sort((a, b) => (b.attenteJours ?? -1) - (a.attenteJours ?? -1)), [listed]);
 
-  const confStats = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const t of tickets) if (!t.horsZone) m[t.confiance] = (m[t.confiance] ?? 0) + 1;
-    return m;
-  }, [tickets]);
   const ecarts = tickets.filter(t => t.ecart && !t.horsZone).length;
+  const doubts = tickets.filter(t => t.confiance === 'à vérifier' && !t.horsZone).length;
   const absentCount = data?.gaps.filter(g => g.kinds.includes('ABSENT_DISPATCH')).length ?? 0;
+
+  const pick = (level: 'dc' | 'secteur') => (key: string, a: ActiviteFiltre, e: EtatFiltre) => {
+    if (level === 'dc') { setDc(key); setSecteur(null); } else { setSecteur(key); }
+    setQuartier(null);
+    setActivite(a);
+    setEtat(e);
+  };
 
   const openReassignTicket = (t: ConnectRow) => setReassign({ ticket: t, zoneTickets: t.zone ? tickets.filter(x => x.zone === t.zone) : [t] });
   const openReassignZone = (ts: ConnectRow[]) => {
@@ -155,12 +158,6 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
       setSaving(false);
     }
   };
-  const removeReassign = async (scopeKind: 'ticket' | 'quartier') => {
-    if (!reassign) return;
-    const s = reassign.ticket ?? reassign.zoneTickets[0];
-    await cancelCorrection({ scope: scopeKind, key: scopeKind === 'ticket' ? s.ref : s.zone! } as CorrectionRow);
-    setReassign(null);
-  };
   const cancelCorrection = async (c: Pick<CorrectionRow, 'scope' | 'key'>) => {
     setSaving(true);
     try {
@@ -173,8 +170,15 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
       setSaving(false);
     }
   };
+  const removeReassign = async (scopeKind: 'ticket' | 'quartier') => {
+    if (!reassign) return;
+    const s = reassign.ticket ?? reassign.zoneTickets[0];
+    await cancelCorrection({ scope: scopeKind, key: scopeKind === 'ticket' ? s.ref : s.zone! });
+    setReassign(null);
+  };
 
   const scopeLabel = [dc ? DC_LABELS[dc] ?? dc : 'Toutes les DC', secteur ? (secteur === '__none' ? 'Non classés' : secteur) : null, quartier].filter(Boolean).join(' › ');
+  const selectionLabel = `${activiteLabel(activite)} · ${ETATS.find(e => e.key === etat)!.label}${operateur ? ` · ${operateur}` : ''}`;
 
   const exportSelection = async () => {
     setExporting(true);
@@ -183,8 +187,9 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
       const raw = new Map(rows.map(r => [String(r['Réf commande']), r]));
       const out = sortedList.map(t => ({
         'Vrai secteur': t.horsZone ? 'Hors zone' : t.secteur ?? '(non classé)',
-        'Activité': t.activite,
-        'État': t.etat,
+        'Activité': t.activite === 'Production' ? 'NA' : 'SAV',
+        'Réseau': t.reseau,
+        'État': t.etat === 'en cours' ? 'Instance' : t.etat,
         'Confiance secteur': t.confiance,
         'Méthode': t.methode,
         'Écart avec Connect': t.ecart ? 'Oui' : '',
@@ -216,7 +221,6 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
 
   return (
     <div className="space-y-4">
-      {/* Export in use + tabs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="text-xs text-slate-500">
           {data?.import ? (
@@ -264,29 +268,44 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
 
       {tab === 'dashboard' && data?.import && (
         <>
-          <p className="text-xs text-slate-500">
-            {fmt(tickets.length)} tickets · corrigé {fmt(confStats['corrigé'] ?? 0)} · validé {fmt(confStats['validé'] ?? 0)} · sûr {fmt(confStats['sûr'] ?? 0)} · probable {fmt(confStats['probable'] ?? 0)} ·{' '}
-            <span className={confStats['à vérifier'] ? 'text-amber-700 font-semibold' : ''}>à vérifier {fmt(confStats['à vérifier'] ?? 0)}</span> · non classé {fmt((confStats['non classé'] ?? 0) + (confStats['hors périmètre'] ?? 0))} ·
-            hors zone {fmt(etatCounts['hors zone'])} · <span className="text-rose-600 font-semibold">{fmt(ecarts)} secteurs Connect faux</span>
-          </p>
+          {/* Breadcrumb */}
+          <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label="Niveau">
+            <button onClick={() => { setDc(null); setSecteur(null); setQuartier(null); }} className={!dc ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>Toutes les DC</button>
+            {dc && <><ChevronRight className="w-4 h-4 text-slate-400" /><button onClick={() => { setSecteur(null); setQuartier(null); }} className={!secteur ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>{DC_LABELS[dc] ?? dc}</button></>}
+            {secteur && <><ChevronRight className="w-4 h-4 text-slate-400" /><button onClick={() => setQuartier(null)} className={!quartier ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>{secteur === '__none' ? 'Non classés' : secteur}</button></>}
+            {quartier && <><ChevronRight className="w-4 h-4 text-slate-400" /><span className="font-bold text-slate-900">{quartier}</span></>}
+            <span className="ml-auto text-[11px] text-slate-500">
+              Tickets clos et terminés masqués · {fmt(doubts)} à vérifier · <span className="text-rose-600">{fmt(ecarts)} secteurs Connect faux</span>{horsZoneCount > 0 && ` · ${fmt(horsZoneCount)} hors zone`}
+            </span>
+          </nav>
 
-          {/* Filters */}
+          {/* 1. Three DC (or the sectors of the chosen DC) */}
+          {!dc
+            ? <VolumeCards groups={dcGroups} selected={null} filter={{ activite, etat }} onOpen={k => { setDc(k); setSecteur(null); setQuartier(null); }} onPick={pick('dc')} />
+            : <VolumeCards groups={sectorGroups} selected={secteur} filter={{ activite, etat }} onPick={pick('secteur')} />}
+
+          {/* Filters of the map and the list */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-2 text-xs">
             <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-              {(['SAV', 'Production', 'toutes'] as const).map(a => (
-                <button key={a} onClick={() => setActivite(a)} className={`px-3 py-1.5 rounded-lg font-bold ${activite === a ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>
-                  {a === 'toutes' ? 'Toutes activités' : a}
-                </button>
+              {ACTIVITES.map(a => (
+                <button key={a.key} onClick={() => setActivite(a.key)} className={`px-3 py-1.5 rounded-lg font-bold ${activite === a.key ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>{a.label}</button>
               ))}
             </div>
             <div className="flex gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
               {ETATS.map(e => (
                 <button key={e.key} onClick={() => setEtat(e.key)}
                   className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap ${etat === e.key ? (e.key === 'litige' ? 'bg-rose-600 text-white' : 'bg-white text-slate-900 shadow-xs') : e.key === 'litige' ? 'text-rose-700' : 'text-slate-600'}`}>
-                  {e.label} <span className="opacity-60 tabular-nums">{fmt(etatCounts[e.key])}</span>
+                  {e.label}
                 </button>
               ))}
             </div>
+            <select value={operateur} onChange={e => setOperateur(e.target.value as OperateurFiltre)} className="border border-slate-200 rounded-xl px-2.5 py-2 bg-white" aria-label="Réseau">
+              <option value="">IAM + dégroupage</option>
+              <option value="IAM">IAM</option>
+              <option value="Dégroupage">Dégroupage (Inwi + Orange)</option>
+              <option value="Inwi">Inwi</option>
+              <option value="Orange">Orange</option>
+            </select>
             <select value={statut} onChange={e => setStatut(e.target.value)} className="border border-slate-200 rounded-xl px-2.5 py-2 bg-white" aria-label="Statut">
               <option value="">Tous les statuts</option>
               {statuts.map(s => <option key={s} value={s}>{s}</option>)}
@@ -306,33 +325,22 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
             </div>
           </div>
 
-          {/* Breadcrumb */}
-          <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label="Niveau">
-            <button onClick={() => { setDc(null); setSecteur(null); setQuartier(null); }} className={!dc ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>Toutes les DC</button>
-            {dc && <><ChevronRight className="w-4 h-4 text-slate-400" /><button onClick={() => { setSecteur(null); setQuartier(null); }} className={!secteur ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>{DC_LABELS[dc] ?? dc}</button></>}
-            {secteur && <><ChevronRight className="w-4 h-4 text-slate-400" /><button onClick={() => setQuartier(null)} className={!quartier ? 'font-bold text-slate-900' : 'text-brand-navy-700 hover:underline'}>{secteur === '__none' ? 'Non classés' : secteur}</button></>}
-            {quartier && <><ChevronRight className="w-4 h-4 text-slate-400" /><span className="font-bold text-slate-900">{quartier}</span></>}
-          </nav>
+          {/* 2. Map */}
+          <SectorMap tickets={scope} fitKey={`${dc}|${secteur}`} onPickQuartier={setQuartier} onReassignZone={openReassignZone} />
 
-          {!dc
-            ? <GroupCards groups={dcGroups} selected={null} onSelect={k => { setDc(k); setSecteur(null); setQuartier(null); }} hint="Voir les secteurs de cette DC" />
-            : <GroupCards groups={sectorGroups} selected={secteur} onSelect={k => { setSecteur(secteur === k ? null : k); setQuartier(null); }} hint="Filtrer la carte et la liste sur ce secteur" />}
-
-          <div className="grid xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-4 items-start">
-            <SectorMap tickets={scope} fitKey={`${dc}|${secteur}`} onPickQuartier={setQuartier} onReassignZone={openReassignZone} />
-            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">{scopeLabel} · {fmt(listed.length)} tickets</h3>
-                <div className="flex items-center gap-2">
-                  {quartier && <button onClick={() => setQuartier(null)} className="text-xs font-semibold text-brand-navy-700 hover:underline">retirer le filtre quartier</button>}
-                  <button onClick={() => void exportSelection()} disabled={exporting || !listed.length}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-40">
-                    <Download className="w-3.5 h-3.5" /> {exporting ? 'Export…' : `Exporter (${fmt(listed.length)})`}
-                  </button>
-                </div>
+          {/* 3. List */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">{scopeLabel} · {selectionLabel} · {fmt(listed.length)} tickets</h3>
+              <div className="flex items-center gap-2">
+                {quartier && <button onClick={() => setQuartier(null)} className="text-xs font-semibold text-brand-navy-700 hover:underline">retirer le filtre quartier</button>}
+                <button onClick={() => void exportSelection()} disabled={exporting || !listed.length}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-40">
+                  <Download className="w-3.5 h-3.5" /> {exporting ? 'Export…' : `Exporter (${fmt(listed.length)})`}
+                </button>
               </div>
-              <ConnectTicketList key={`${dc}|${secteur}|${quartier}|${etat}`} tickets={sortedList} onReassign={openReassignTicket} />
             </div>
+            <ConnectTicketList key={`${dc}|${secteur}|${quartier}|${etat}|${activite}`} tickets={sortedList} onReassign={openReassignTicket} />
           </div>
         </>
       )}

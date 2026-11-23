@@ -71,9 +71,13 @@ try {
   const all = await get(manager);
   const sav = all.tickets.filter((t: any) => !t.horsZone && t.activite === 'SAV');
   const enCours = sav.filter((t: any) => t.etat === 'en cours');
-  check('Manager : 5 457 tickets', all.tickets.length === 5457, all.tickets.length);
-  check('SAV en cours / litige / clos : 278 / 236 / 3 137',
-    `${enCours.length}/${sav.filter((t: any) => t.etat === 'litige').length}/${sav.filter((t: any) => t.etat === 'clos').length}` === '278/236/3137');
+  const na = all.tickets.filter((t: any) => !t.horsZone && t.activite === 'Production');
+  check('Manager : tickets ouverts seulement, clos et terminés jamais envoyés (514 SAV + 559 NA)',
+    all.tickets.length === 1073 && all.tickets.every((t: any) => t.etat !== 'clos'), all.tickets.length);
+  check('SAV instance / litige : 278 / 236', `${enCours.length}/${sav.filter((t: any) => t.etat === 'litige').length}` === '278/236');
+  check('NA instance / litige : 292 / 267', `${na.filter((t: any) => t.etat === 'en cours').length}/${na.filter((t: any) => t.etat === 'litige').length}` === '292/267');
+  check('NA par réseau : IAM 294, Inwi 112, Orange 153',
+    `${na.filter((t: any) => t.reseau === 'IAM').length}/${na.filter((t: any) => t.reseau === 'Inwi').length}/${na.filter((t: any) => t.reseau === 'Orange').length}` === '294/112/153');
   check('SAV en cours FIDA / Haddaouia : 122 / 74',
     `${enCours.filter((t: any) => t.secteur === 'FIDA').length}/${enCours.filter((t: any) => t.secteur === 'Haddaouia').length}` === '122/74');
   check('Données brutes non envoyées au navigateur', all.tickets.every((t: any) => !('raw' in t)));

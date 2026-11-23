@@ -37,7 +37,8 @@ export const ConnectTicketList: React.FC<{ tickets: ConnectRow[]; onReassign: (t
               <tr key={`${t.ref}-${i}`} className="hover:bg-slate-50/60">
                 <td className="px-3 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">
                   {t.ref}
-                  <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${t.activite === 'SAV' ? 'bg-orange-100 text-orange-800' : 'bg-blue-100 text-blue-800'}`}>{t.activite}</span>
+                  <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${t.activite === 'SAV' ? 'bg-orange-100 text-orange-800' : 'bg-blue-100 text-blue-800'}`}>{t.activite === 'SAV' ? 'SAV' : 'NA'}</span>
+                  <span className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${t.reseau === 'IAM' ? 'bg-slate-100 text-slate-700' : 'bg-violet-100 text-violet-800'}`}>{t.reseau}</span>
                 </td>
                 <td className="px-2 py-2 whitespace-nowrap text-slate-600">{t.dateReception}</td>
                 <td className="px-2 py-2"><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${ETAT_STYLE[t.etat]}`}>{t.statut}</span></td>

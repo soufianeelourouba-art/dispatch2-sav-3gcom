@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyCorrections, etatOf, exportRows, HORS_ZONE, missingConnectColumns, readConnectRows } from './connectTickets';
+import { applyCorrections, etatOf, exportRows, HORS_ZONE, isDegroupage, missingConnectColumns, operateurOf, readConnectRows } from './connectTickets';
 import { zoneKey, type Referentiel } from './sectorRules';
 
 const zk = zoneKey('AIN CHOK EL FIDA', 'CASABLANCA AIN CHOCK', 'Hay Salama');
@@ -35,6 +35,17 @@ describe('lecture de l\'export', () => {
     expect(t).toMatchObject({ ref: 'C1', activite: 'SAV', etat: 'en cours', secteur: 'FIDA', confiance: 'sûr', ecart: true, attenteJours: 9, zone: zk });
     expect(readConnectRows([row({ 'En attente depuis (jours)': '' })], ref)[0].attenteJours).toBeNull();
     expect(readConnectRows([row({ Secteur: 'PRODUCTION EL FIDA' })], ref)[0].ecart).toBe(false);
+  });
+});
+
+describe('opérateur : IAM ou dégroupage', () => {
+  it('NA : colonne Opérateur ; SAV : Type IAM / Dégroupage', () => {
+    expect(operateurOf('Raccordement FTTH IAM', 'Maroc Telecom')).toBe('IAM');
+    expect(operateurOf('Raccordement Dégroupage FTTH', 'Inwi')).toBe('Inwi');
+    expect(operateurOf('Raccordement Dégroupage FTTH', 'Orange Maroc')).toBe('Orange');
+    expect(operateurOf('SAV FTTH IAM', '')).toBe('IAM');
+    expect(operateurOf('SAV FTTH Dégroupage', '')).toBe('Dégroupage');
+    expect(isDegroupage('Orange') && isDegroupage('Dégroupage') && !isDegroupage('IAM')).toBe(true);
   });
 });
 
