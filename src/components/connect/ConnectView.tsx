@@ -15,9 +15,10 @@ import { ReconciliationPanel } from './ReconciliationPanel';
 import { ConnectImportPanel } from './ConnectImportPanel';
 import { CorrectionsPanel } from './CorrectionsPanel';
 import { EligibilityPanel } from './EligibilityPanel';
+import { PilotagePanel } from './PilotagePanel';
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, MapPin, RefreshCw, Search, X } from 'lucide-react';
 
-type Tab = 'dashboard' | 'gaps' | 'corrections' | 'eligibility' | 'import';
+type Tab = 'pilotage' | 'dashboard' | 'gaps' | 'corrections' | 'eligibility' | 'import';
 type OperateurFiltre = '' | 'IAM' | 'Dégroupage' | 'Inwi' | 'Orange';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -44,7 +45,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('dashboard');
+  const [tab, setTab] = useState<Tab>('pilotage');
 
   const [activite, setActivite] = useState<ActiviteFiltre>('SAV');
   const [etat, setEtat] = useState<EtatFiltre>('en cours');
@@ -238,7 +239,8 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   };
 
   const tabs: [Tab, string, number | null][] = [
-    ['dashboard', 'Tableau de bord', null],
+    ['pilotage', 'Pilotage', null],
+    ['dashboard', 'Volumes et carte', null],
     ['gaps', 'Rapprochement', absentCount],
     ['corrections', 'Corrections', data?.corrections.length ?? 0],
     ['eligibility', 'Éligibilité', null],
@@ -284,12 +286,16 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
         </div>
       )}
 
-      {tab === 'import' && data?.canImport && <ConnectImportPanel current={data.import} onImported={() => { void load(); setTab('dashboard'); }} />}
+      {tab === 'import' && data?.canImport && <ConnectImportPanel current={data.import} onImported={() => { void load(); setTab('pilotage'); }} />}
       {tab === 'eligibility' && <EligibilityPanel isManager={!!data?.canImport} />}
       {tab === 'corrections' && <CorrectionsPanel corrections={data?.corrections ?? []} onCancel={cancelCorrection} />}
       {tab === 'gaps' && data && <ReconciliationPanel gaps={data.gaps} sectorContacts={data.sectorContacts} onOpenDispatchTicket={openDispatchTicket} />}
 
-      {tab === 'dashboard' && !data?.import && (
+      {tab === 'pilotage' && data?.import && (
+        <PilotagePanel tickets={tickets} sectorContacts={data.sectorContacts} scope={data.scope} onOpenDispatchTicket={openDispatchTicket} />
+      )}
+
+      {(tab === 'dashboard' || tab === 'pilotage') && !data?.import && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">
           Aucun export Connect chargé.{data?.canImport ? ' Chargez-le dans l’onglet « Import Connect ».' : ' Le manager doit charger l’export Connect.'}
         </div>

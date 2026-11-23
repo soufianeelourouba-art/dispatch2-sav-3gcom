@@ -12,7 +12,18 @@ export type GeoPosition =
   | { found: false; refDc: string | null; at: string };
 
 /** Connect ticket without its raw columns (the Excel export asks for them separately). */
-export type ConnectRow = Omit<ConnectTicket, 'raw'> & { geo?: GeoPosition | null };
+/** The same ticket in the dispatch (matched on the ticket number), null when absent. */
+export interface DispatchInfo {
+  id: string;
+  status: string;
+  sectorName: string;
+  technicianName: string | null;
+  visitCount: number;
+  lastEventAt: string | null;
+  litigeReason: string | null;
+}
+
+export type ConnectRow = Omit<ConnectTicket, 'raw'> & { geo?: GeoPosition | null; dispatch?: DispatchInfo | null };
 
 export interface GapRow {
   ref: string;

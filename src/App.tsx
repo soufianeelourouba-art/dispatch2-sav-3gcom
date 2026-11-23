@@ -31,7 +31,7 @@ export default function App() {
       setCurrentUser(prev => {
         // Land on the role's home tab right after signing in
         if (next && (!prev || prev.role !== next.role)) {
-          setActiveTab(next.role === 'DISPATCHER' ? 'dispatch' : 'manager-dashboard');
+          setActiveTab(next.role === 'DISPATCHER' ? 'dispatch' : 'connect');
         }
         return next;
       });

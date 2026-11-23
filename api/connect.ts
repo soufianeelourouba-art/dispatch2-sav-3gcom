@@ -49,6 +49,8 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
   const dispatch = dispatchSnap.docs.map(d => ({ ...(d.data() as Ticket), id: d.id }));
   const techName = new Map(techSnap.docs.map(d => [d.id, (d.data() as Technician).fullName]));
   const sectorById = new Map(sectors.map(s => [s.id, s]));
+  // Imported operator tickets only: the "hors ticket" interventions created in the app are not in Connect
+  const dispatchByRef = new Map(dispatch.filter(d => d.origin !== 'MANUAL').map(d => [d.ticketNumber.trim(), d]));
 
   const period = meta?.periodFrom && meta.periodTo ? { from: meta.periodFrom, to: meta.periodTo } : null;
   const gaps: GapRow[] = (meta ? reconcile(tickets, dispatch, sectors, period) : [])
@@ -75,7 +77,22 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
   // Open tickets only (closed ones are not shown on the screen); orienteurs: their sectors (true sector after corrections)
   const rows: ConnectRow[] = tickets
     .filter(t => t.etat !== 'clos' && visible(scope, t.secteur))
-    .map(({ raw, ...t }) => ({ ...t, geo: positions[addressHash(t.adresse)] ?? null }));
+    .map(({ raw, ...t }) => {
+      const d = dispatchByRef.get(t.ref.trim());
+      return {
+        ...t,
+        geo: positions[addressHash(t.adresse)] ?? null,
+        dispatch: d ? {
+          id: d.id,
+          status: d.currentStatus,
+          sectorName: sectorById.get(d.sectorId || '')?.name || '',
+          technicianName: techName.get(d.currentAssignedTechId || '') ?? d.lastVisitedTechName ?? null,
+          visitCount: d.visitCount ?? 0,
+          lastEventAt: d.lastEventAt ?? d.updatedAt ?? null,
+          litigeReason: d.lastLitigeReasonLabel ?? null,
+        } : null,
+      };
+    });
 
   const sectorContacts: Record<string, string[]> = {};
   for (const u of usersSnap.docs.map(d => d.data() as User)) {

@@ -31,8 +31,8 @@ export function navItems(user: User, sumCheck: SumCheckResult): NavItem[] {
     ];
   }
   return [
-    { id: 'manager-dashboard', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Pilotage', primary: true },
     { id: 'connect', label: 'Suivi Connect', icon: GitCompareArrows, group: 'Pilotage', primary: true },
+    { id: 'manager-dashboard', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Pilotage', primary: true },
     { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Pilotage', primary: true },
     { id: 'import', label: 'Import Excel', icon: FileSpreadsheet, group: 'Données', primary: true },
     { id: 'referentiel', label: 'Référentiel', icon: Network, group: 'Organisation' },
