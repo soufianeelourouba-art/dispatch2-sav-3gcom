@@ -2,6 +2,7 @@
 import { auth } from './firebase';
 import type { User } from '../types';
 import type { ConnectDashboard, GeoPosition } from '../domain/connect/payload';
+import type { CheckResult, LayerMeta } from '../domain/geo/types';
 
 async function authedPost<T>(path: string, body: unknown): Promise<T> {
   const user = auth.currentUser;
@@ -87,4 +88,22 @@ export function connectExportRows(refs: string[]) {
 // ---- Geocoding (/api/geocode, server only)
 export function geocodeConnectBatch(refs: string[]) {
   return authedPost<{ results: { ref: string; geo: GeoPosition }[]; stopped: string | null }>('/api/geocode', { action: 'CONNECT_BATCH', refs });
+}
+
+// ---- KMZ layers and eligibility (/api/eligibility)
+export interface EligibilityCheck {
+  result: CheckResult | null;
+  query: string;
+  state: 'ok' | 'introuvable';
+  refDc: string | null;
+  message: string | null;
+}
+export function eligibilityLayers() {
+  return authedGet<{ layers: LayerMeta[]; geocoder: string | null }>('/api/eligibility');
+}
+export function eligibilityPost<T>(body: Record<string, unknown>) {
+  return authedPost<T>('/api/eligibility', body);
+}
+export function checkEligibility(input: { address: string } | { lat: number; lng: number }) {
+  return authedPost<EligibilityCheck>('/api/eligibility', { action: 'CHECK', ...input });
 }

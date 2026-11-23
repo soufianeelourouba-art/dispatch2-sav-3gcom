@@ -36,5 +36,11 @@ if (await firstDc.isVisible().catch(() => false)) {
 await page.getByRole('button', { name: /^Rapprochement/ }).click();
 await page.waitForTimeout(800);
 await page.screenshot({ path: join(outDir, '4-rapprochement.png'), fullPage: true });
+await page.getByRole('button', { name: /^Éligibilité/ }).click();
+await page.getByText('Couches KMZ').waitFor({ timeout: 30000 }).catch(() => {});
+await page.getByPlaceholder(/CASA ANFA/).fill('CASA EL FIDA DERB SOLTANE ,CASABLANCA BOUCHENTOUF ,Hay Smara ,Rue 7 ,Numéro 26');
+await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
+await page.getByText(/Dans KMZ|Hors KMZ|introuvable/).first().waitFor({ timeout: 60000 }).catch(() => {});
+await page.screenshot({ path: join(outDir, '5-eligibilite.png'), fullPage: true });
 await browser.close();
 console.log(errors.length ? `Erreurs navigateur :\n- ${[...new Set(errors)].join('\n- ')}` : 'Aucune erreur navigateur.');

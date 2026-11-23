@@ -14,9 +14,10 @@ import { ReassignDialog, type ReassignRequest } from './ReassignDialog';
 import { ReconciliationPanel } from './ReconciliationPanel';
 import { ConnectImportPanel } from './ConnectImportPanel';
 import { CorrectionsPanel } from './CorrectionsPanel';
+import { EligibilityPanel } from './EligibilityPanel';
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, MapPin, RefreshCw, Search, X } from 'lucide-react';
 
-type Tab = 'dashboard' | 'gaps' | 'corrections' | 'import';
+type Tab = 'dashboard' | 'gaps' | 'corrections' | 'eligibility' | 'import';
 type OperateurFiltre = '' | 'IAM' | 'Dégroupage' | 'Inwi' | 'Orange';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -237,6 +238,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
     ['dashboard', 'Tableau de bord', null],
     ['gaps', 'Rapprochement', absentCount],
     ['corrections', 'Corrections', data?.corrections.length ?? 0],
+    ['eligibility', 'Éligibilité', null],
     ...(data?.canImport ? [['import', 'Import Connect', null] as [Tab, string, null]] : []),
   ];
 
@@ -280,6 +282,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
       )}
 
       {tab === 'import' && data?.canImport && <ConnectImportPanel current={data.import} onImported={() => { void load(); setTab('dashboard'); }} />}
+      {tab === 'eligibility' && <EligibilityPanel isManager={!!data?.canImport} />}
       {tab === 'corrections' && <CorrectionsPanel corrections={data?.corrections ?? []} onCancel={cancelCorrection} />}
       {tab === 'gaps' && data && <ReconciliationPanel gaps={data.gaps} sectorContacts={data.sectorContacts} onOpenDispatchTicket={openDispatchTicket} />}
 
