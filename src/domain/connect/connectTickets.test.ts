@@ -38,6 +38,14 @@ describe('lecture de l\'export', () => {
   });
 });
 
+describe('position GPS fournie par Connect', () => {
+  it('utilisée seulement si elle est valide, jamais inventée', () => {
+    expect(readConnectRows([row({ 'GPS (lat, lng)': '33.5731, -7.5898' })], ref)[0].gps).toEqual({ lat: 33.5731, lng: -7.5898 });
+    expect(readConnectRows([row({ 'GPS (lat, lng)': '33,5731; -7,5898' })], ref)[0].gps).toEqual({ lat: 33.5731, lng: -7.5898 });
+    for (const bad of ['', '0, 0', 'inconnu', '200, 10']) expect(readConnectRows([row({ 'GPS (lat, lng)': bad })], ref)[0].gps).toBeNull();
+  });
+});
+
 describe('corrections de l\'exploitation', () => {
   const tickets = readConnectRows([row(), row({ 'Réf commande': 'C2' })], ref);
 

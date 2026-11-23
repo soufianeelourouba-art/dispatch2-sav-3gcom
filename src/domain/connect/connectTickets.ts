@@ -44,7 +44,19 @@ export interface ConnectTicket {
   /** The Connect label names a sector different from the true sector */
   ecart: boolean;
   loc: Location | null;
+  /** Exact position given by Connect ("GPS (lat, lng)" column), when filled. Never computed. */
+  gps: { lat: number; lng: number } | null;
   raw: Record<string, string>;
+}
+
+/** "33.5731, -7.5898" → position, only when both values are valid coordinates. */
+export function parseGps(value: unknown): { lat: number; lng: number } | null {
+  const m = /^\s*(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)\s*$/.exec(String(value ?? ''));
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.'));
+  const lng = Number(m[2].replace(',', '.'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  return { lat, lng };
 }
 
 /**
@@ -100,6 +112,7 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       correction: null,
       ecart: false,
       loc: locate(ref, r['Adresse']),
+      gps: parseGps(r['GPS (lat, lng)']),
       raw: r,
     };
     return withEcart(t);

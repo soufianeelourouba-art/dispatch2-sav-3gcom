@@ -9,6 +9,8 @@ export interface DC {
   code: string;
   name: string;
   description?: string;
+  /** "Direction Commerciale" value in the Connect export (e.g. AIN CHOK EL FIDA) */
+  connectName?: string;
   createdAt: string;
 }
 
@@ -36,6 +38,8 @@ export interface Sector {
   dispatcherId?: string; // Orienteur principal affecté au secteur
   dispatcherIds?: string[]; // Liste des orienteurs affectés à ce secteur
   dispatcherName?: string;
+  /** True-sector name used by "Suivi Connect" (DC_SECTORS, e.g. FIDA, Nations Unies/Bandoeng) */
+  connectName?: string;
   createdAt: string;
 }
 
