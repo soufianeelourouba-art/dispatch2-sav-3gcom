@@ -20,6 +20,7 @@ import { addVotes, connectDate, type VotesDoc } from '../src/domain/connect/refe
 import { reconcile } from '../src/domain/connect/reconcile.js';
 import { DC_SECTORS, fold } from '../src/domain/connect/sectorRules.js';
 import type { ConnectDashboard, ConnectRow, GapRow } from '../src/domain/connect/payload.js';
+import { addressHash, loadPositions } from './_lib/positions.js';
 import type { Sector, Technician, Ticket, User } from '../src/types/index.js';
 
 const KEEP_IMPORTS = 3;
@@ -38,11 +39,12 @@ const visible = (scope: string[] | null, ...names: (string | null | undefined)[]
 async function dashboard(user: User): Promise<ConnectDashboard> {
   const db = adminDb();
   const { sectors, scope } = await sectorsAndScope(user);
-  const [{ meta, tickets, corrections }, dispatchSnap, usersSnap, techSnap] = await Promise.all([
+  const [{ meta, tickets, corrections }, dispatchSnap, usersSnap, techSnap, positions] = await Promise.all([
     classifiedTickets(),
     db.collection('tickets').get(),
     db.collection('users').where('role', '==', 'DISPATCHER').get(),
     db.collection('technicians').get(),
+    loadPositions(),
   ]);
   const dispatch = dispatchSnap.docs.map(d => ({ ...(d.data() as Ticket), id: d.id }));
   const techName = new Map(techSnap.docs.map(d => [d.id, (d.data() as Technician).fullName]));
@@ -73,7 +75,7 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
   // Open tickets only (closed ones are not shown on the screen); orienteurs: their sectors (true sector after corrections)
   const rows: ConnectRow[] = tickets
     .filter(t => t.etat !== 'clos' && visible(scope, t.secteur))
-    .map(({ raw, ...t }) => t);
+    .map(({ raw, ...t }) => ({ ...t, geo: positions[addressHash(t.adresse)] ?? null }));
 
   const sectorContacts: Record<string, string[]> = {};
   for (const u of usersSnap.docs.map(d => d.data() as User)) {

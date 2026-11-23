@@ -54,7 +54,12 @@ export const ConnectTicketList: React.FC<{ tickets: ConnectRow[]; onReassign: (t
                   {t.correction && <span className="ml-1 px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold" title={t.methode}>corrigé</span>}
                 </td>
                 <td className={`px-2 py-2 whitespace-nowrap ${t.ecart ? 'text-rose-600 font-bold' : 'text-slate-400'}`} title={t.ecart ? 'Le libellé Connect désigne un autre secteur' : undefined}>{t.secteurConnect}</td>
-                <td className="px-2 py-2 text-slate-600 max-w-72 truncate" title={t.adresse}>{t.adresse}</td>
+                <td className="px-2 py-2 text-slate-600 max-w-72" title={t.adresse}>
+                  <div className="truncate">{t.adresse}</div>
+                  {t.geo && (t.geo.found
+                    ? <span className={`text-[10px] font-bold ${t.geo.precision === 'numero' ? 'text-emerald-700' : 'text-amber-700'}`}>📍 {t.geo.precision === 'numero' ? 'adresse vérifiée' : t.geo.precision === 'lieu' ? 'lieu nommé' : 'niveau rue'}</span>
+                    : <span className="text-[10px] font-bold text-slate-400">📍 introuvable{t.geo.refDc ? ` · DC ${t.geo.refDc}` : ''}</span>)}
+                </td>
                 <td className="px-2 py-2 text-slate-600">{t.technicien}</td>
                 <td className="px-3 py-2 text-right">
                   <button type="button" onClick={() => onReassign(t)} className="px-2.5 py-1 rounded-lg border border-slate-200 font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap" title="Changer de secteur ou mettre hors zone">

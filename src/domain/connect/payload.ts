@@ -2,8 +2,17 @@
 import type { ConnectTicket } from './connectTickets.js';
 import type { GapKind } from './reconcile.js';
 
+/**
+ * Geocoded position of an address (server only: Geoapify then HERE, checked street / number / area).
+ * precision: numero = number, street and area verified; rue = street level; lieu = named place
+ * (lotissement, résidence); introuvable = not placed (never invented), with the DC of its quartier.
+ */
+export type GeoPosition =
+  | { found: true; lat: number; lng: number; precision: 'numero' | 'rue' | 'lieu'; confidence: number | null; label: string; provider: string | null; why: string | null; refDc: string | null; at: string }
+  | { found: false; refDc: string | null; at: string };
+
 /** Connect ticket without its raw columns (the Excel export asks for them separately). */
-export type ConnectRow = Omit<ConnectTicket, 'raw'>;
+export type ConnectRow = Omit<ConnectTicket, 'raw'> & { geo?: GeoPosition | null };
 
 export interface GapRow {
   ref: string;

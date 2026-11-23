@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import type { Ticket, User } from '../../types';
 import { store } from '../../services/storage';
-import { connectCancelCorrection, connectCorrection, connectDashboard, connectExportRows } from '../../services/api';
+import { connectCancelCorrection, connectCorrection, connectDashboard, connectExportRows, geocodeConnectBatch } from '../../services/api';
 import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
 import { HORS_ZONE, isDegroupage } from '../../domain/connect/connectTickets';
 import { sectorColor } from '../../domain/connect/colors';
@@ -14,7 +14,7 @@ import { ReassignDialog, type ReassignRequest } from './ReassignDialog';
 import { ReconciliationPanel } from './ReconciliationPanel';
 import { ConnectImportPanel } from './ConnectImportPanel';
 import { CorrectionsPanel } from './CorrectionsPanel';
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, MapPin, RefreshCw, Search, X } from 'lucide-react';
 
 type Tab = 'dashboard' | 'gaps' | 'corrections' | 'import';
 type OperateurFiltre = '' | 'IAM' | 'Dégroupage' | 'Inwi' | 'Orange';
@@ -58,6 +58,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   const [reassign, setReassign] = useState<ReassignRequest | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [geocoding, setGeocoding] = useState<{ done: number; total: number } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,6 +206,28 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
     }
   };
 
+  // Addresses of the selection without a position: geocoded on the server, 5 at a time
+  const toLocate = sortedList.filter(t => !t.gps && !t.geo);
+  const locateAddresses = async () => {
+    const refs = toLocate.map(t => t.ref);
+    setGeocoding({ done: 0, total: refs.length });
+    let found = 0;
+    try {
+      for (let i = 0; i < refs.length; i += 5) {
+        const { results, stopped } = await geocodeConnectBatch(refs.slice(i, i + 5));
+        found += results.filter(r => r.geo.found).length;
+        setGeocoding({ done: Math.min(refs.length, i + 5), total: refs.length });
+        if (stopped) { setError(`Géocodage interrompu : ${stopped}`); break; }
+      }
+      setNotice(`${found} adresse(s) placée(s) sur la carte ; les autres restent introuvables (aucune position inventée).`);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || 'Géocodage impossible.');
+    } finally {
+      setGeocoding(null);
+    }
+  };
+
   const openDispatchTicket = (id: string) => {
     const t = store.getTicketById(id);
     if (t) onOpenTicketHistory(t);
@@ -334,6 +357,13 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
               <h3 className="text-sm font-bold text-slate-900">{scopeLabel} · {selectionLabel} · {fmt(listed.length)} tickets</h3>
               <div className="flex items-center gap-2">
                 {quartier && <button onClick={() => setQuartier(null)} className="text-xs font-semibold text-brand-navy-700 hover:underline">retirer le filtre quartier</button>}
+                {(toLocate.length > 0 || geocoding) && (
+                  <button onClick={() => void locateAddresses()} disabled={!!geocoding}
+                    title="Géocodage des adresses (Geoapify puis HERE), sur le serveur ; les réponses sont mémorisées"
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-60">
+                    <MapPin className="w-3.5 h-3.5" /> {geocoding ? `Localisation… ${geocoding.done} / ${geocoding.total}` : `Localiser les adresses (${fmt(toLocate.length)})`}
+                  </button>
+                )}
                 <button onClick={() => void exportSelection()} disabled={exporting || !listed.length}
                   className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-40">
                   <Download className="w-3.5 h-3.5" /> {exporting ? 'Export…' : `Exporter (${fmt(listed.length)})`}

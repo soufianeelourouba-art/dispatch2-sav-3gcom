@@ -1,7 +1,7 @@
 // Calls to the server functions (Vercel /api), authenticated with the Firebase ID token.
 import { auth } from './firebase';
 import type { User } from '../types';
-import type { ConnectDashboard } from '../domain/connect/payload';
+import type { ConnectDashboard, GeoPosition } from '../domain/connect/payload';
 
 async function authedPost<T>(path: string, body: unknown): Promise<T> {
   const user = auth.currentUser;
@@ -82,4 +82,9 @@ export function connectCancelCorrection(scope: 'ticket' | 'quartier', key: strin
 
 export function connectExportRows(refs: string[]) {
   return authedPost<{ rows: Record<string, string>[] }>('/api/connect', { action: 'EXPORT', refs });
+}
+
+// ---- Geocoding (/api/geocode, server only)
+export function geocodeConnectBatch(refs: string[]) {
+  return authedPost<{ results: { ref: string; geo: GeoPosition }[]; stopped: string | null }>('/api/geocode', { action: 'CONNECT_BATCH', refs });
 }

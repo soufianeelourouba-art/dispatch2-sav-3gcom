@@ -51,7 +51,7 @@ export const SectorMap: React.FC<{
   const bubbles = useMemo(() => {
     const m = new Map<string, Bubble>();
     for (const t of tickets) {
-      if (!t.loc || t.gps) continue;
+      if (!t.loc || t.gps || t.geo?.found) continue;
       const key = `${t.loc.niveau}|${t.loc.commune}|${t.loc.niveau === 'quartier' ? t.loc.quartier : ''}|${t.secteur ?? ''}`;
       const b = m.get(key) ?? {
         key, lat: t.loc.lat, lng: t.loc.lng, niveau: t.loc.niveau,
@@ -63,11 +63,16 @@ export const SectorMap: React.FC<{
     return [...m.values()].sort((a, b) => b.tickets.length - a.tickets.length);
   }, [tickets]);
   const exact = tickets.filter(t => t.gps);
-  const unplaced = tickets.filter(t => !t.loc && !t.gps).length;
+  const geocoded = tickets.filter(t => !t.gps && t.geo?.found);
+  const unplaced = tickets.filter(t => !t.loc && !t.gps && !t.geo?.found).length;
   const max = Math.max(1, ...bubbles.map(b => b.tickets.length));
   const points = useMemo<[number, number][]>(
-    () => [...bubbles.map(b => [b.lat, b.lng] as [number, number]), ...exact.map(t => [t.gps!.lat, t.gps!.lng] as [number, number])],
-    [bubbles, exact],
+    () => [
+      ...bubbles.map(b => [b.lat, b.lng] as [number, number]),
+      ...exact.map(t => [t.gps!.lat, t.gps!.lng] as [number, number]),
+      ...geocoded.map(t => t.geo!.found ? [t.geo!.lat, t.geo!.lng] as [number, number] : [0, 0] as [number, number]),
+    ],
+    [bubbles, exact, geocoded],
   );
 
   return (
@@ -114,6 +119,24 @@ export const SectorMap: React.FC<{
             </CircleMarker>
           );
         })}
+        {geocoded.map(t => {
+          const g = t.geo!;
+          if (!g.found) return null;
+          const precise = g.precision === 'numero';
+          return (
+            <CircleMarker key={`geo-${t.ref}`} center={[g.lat, g.lng]} radius={precise ? 5 : 4}
+              pathOptions={{ color: precise ? '#ffffff' : sectorColor(t.secteur), weight: precise ? 1 : 1.5, dashArray: precise ? undefined : '2 2', fillColor: sectorColor(t.secteur), fillOpacity: precise ? 1 : 0.35 }}>
+              <Popup>
+                <div className="text-xs space-y-0.5">
+                  <div className="font-bold">{t.ref} · {t.activite === 'SAV' ? 'SAV' : 'NA'}</div>
+                  <div>{t.statut} · {t.secteur ?? 'Non classé'}</div>
+                  <div className="text-slate-600">{g.label}</div>
+                  <div className="text-slate-500">{precise ? 'Adresse vérifiée (numéro, voie, zone)' : g.why ?? (g.precision === 'lieu' ? 'Position du lieu nommé' : 'Position au niveau de la rue')} · {g.provider}</div>
+                </div>
+              </Popup>
+            </CircleMarker>
+          );
+        })}
         {exact.map(t => (
           <CircleMarker key={`gps-${t.ref}`} center={[t.gps!.lat, t.gps!.lng]} radius={4}
             pathOptions={{ color: '#ffffff', weight: 1, fillColor: sectorColor(t.secteur), fillOpacity: 1 }}>
@@ -130,6 +153,7 @@ export const SectorMap: React.FC<{
       <div className="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100">
         Une bulle = un quartier (centre issu du KMZ IAM), taille = nombre de tickets ; contour pointillé = position approximative.
         {exact.length > 0 && ` ${exact.length} ticket(s) à leur position GPS Connect.`}
+        {geocoded.length > 0 && ` ${geocoded.length} adresse(s) géocodée(s) : point plein = numéro vérifié, point pointillé = rue ou lieu.`}
         {unplaced > 0 && ` ${unplaced.toLocaleString('fr-FR')} ticket(s) sans position (adresse illisible ou arrondissement inconnu).`}
       </div>
     </div>
