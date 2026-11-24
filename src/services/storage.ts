@@ -69,7 +69,9 @@ function withPrimarySector(sectorId: string, sectorIds?: string[]): string[] {
   return Array.from(new Set([sectorId, ...(sectorIds || [])].filter(Boolean)));
 }
 
-export type AuthStatus = 'LOADING' | 'SIGNED_OUT' | 'NO_PROFILE' | 'SIGNED_IN';
+// NO_CONNECTION: signed in, but the database could not be reached to read the profile (network, VPN,
+// antivirus…) — never reported as a missing profile.
+export type AuthStatus = 'LOADING' | 'SIGNED_OUT' | 'NO_PROFILE' | 'NO_CONNECTION' | 'SIGNED_IN';
 
 class AppStateStore {
   private dcs: DC[] = [];
@@ -87,12 +89,17 @@ class AppStateStore {
   private authStatus: AuthStatus = 'LOADING';
   private dataUnsubscribers: Unsubscribe[] = [];
   private profileUnsubscriber: Unsubscribe | null = null;
+  private profileTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectionError: string | null = null;
   private scopeKey: string = '';
 
   constructor() {
     onAuthStateChanged(auth, firebaseUser => {
       this.profileUnsubscriber?.();
       this.profileUnsubscriber = null;
+      if (this.profileTimer) clearTimeout(this.profileTimer);
+      this.profileTimer = null;
+      this.connectionError = null;
 
       if (!firebaseUser) {
         this.stopDataSync();
@@ -106,9 +113,21 @@ class AppStateStore {
       this.notify();
 
       // The profile document (role + sectors) drives both the UI and the Firestore rules.
+      // Without an answer from the server within 15 s, say so (instead of waiting forever)
+      this.profileTimer = setTimeout(() => {
+        if (this.authStatus !== 'LOADING') return;
+        this.authStatus = 'NO_CONNECTION';
+        this.notify();
+      }, 15000);
       this.profileUnsubscriber = onSnapshot(
         doc(db, 'users', firebaseUser.uid),
+        { includeMetadataChanges: true },
         snap => {
+          // Offline: an empty local cache does not mean "no profile" — wait for the server
+          if (!snap.exists() && snap.metadata.fromCache) return;
+          if (this.profileTimer) clearTimeout(this.profileTimer);
+          this.profileTimer = null;
+          this.connectionError = null;
           if (!snap.exists()) {
             this.stopDataSync();
             this.currentUser = null;
@@ -125,9 +144,13 @@ class AppStateStore {
         },
         err => {
           console.warn('Profil utilisateur illisible :', err.message);
+          if (this.profileTimer) clearTimeout(this.profileTimer);
+          this.profileTimer = null;
           this.stopDataSync();
           this.currentUser = null;
-          this.authStatus = 'NO_PROFILE';
+          // A refused or failed read is a connection / session problem, not a missing profile
+          this.connectionError = err.message;
+          this.authStatus = 'NO_CONNECTION';
           this.notify();
         }
       );
@@ -281,6 +304,10 @@ class AppStateStore {
   // --- Session & Authentication (Firebase Auth) ---
   public getAuthStatus(): AuthStatus {
     return this.authStatus;
+  }
+
+  public getConnectionError(): string | null {
+    return this.connectionError;
   }
 
   public getCurrentUser(): User | null {

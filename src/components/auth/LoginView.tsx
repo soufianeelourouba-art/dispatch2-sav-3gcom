@@ -15,9 +15,12 @@ import {
 interface LoginViewProps {
   // Shown when the account exists in Firebase Auth but has no profile (role/sectors) yet.
   noProfile?: boolean;
+  /** Signed in, but the database could not be reached to read the profile */
+  noConnection?: boolean;
+  connectionError?: string | null;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ noProfile = false }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ noProfile = false, noConnection = false, connectionError = null }) => {
   const [mode, setMode] = useState<'LOGIN' | 'RESET'>('LOGIN');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -110,6 +113,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ noProfile = false }) => {
             <div className="mb-5 bg-amber-50 border border-amber-200 text-amber-900 p-3.5 rounded-2xl text-xs flex items-center gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>Votre compte n'est rattaché à aucun profil. Contactez votre manager pour obtenir un accès.</span>
+            </div>
+          )}
+
+          {noConnection && (
+            <div className="mb-5 bg-rose-50 border border-rose-200 text-rose-900 p-3.5 rounded-2xl text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>
+                Impossible de joindre la base de données pour lire votre profil. Vérifiez la connexion internet (VPN, antivirus, pare-feu), puis reconnectez-vous.
+                {connectionError && <span className="block mt-1 opacity-70">Détail : {connectionError}</span>}
+                <button type="button" onClick={() => window.location.reload()} className="mt-2 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold">Réessayer</button>
+              </span>
             </div>
           )}
 

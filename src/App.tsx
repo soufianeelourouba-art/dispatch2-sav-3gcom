@@ -73,7 +73,7 @@ export default function App() {
 
   // If user is not logged in, display the secure LoginView
   if (!currentUser) {
-    return <LoginView noProfile={authStatus === 'NO_PROFILE'} />;
+    return <LoginView noProfile={authStatus === 'NO_PROFILE'} noConnection={authStatus === 'NO_CONNECTION'} connectionError={store.getConnectionError()} />;
   }
 
   // Calculate sum check for the active scope
