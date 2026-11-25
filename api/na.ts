@@ -12,11 +12,12 @@ import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
 import { classifiedTickets } from './_lib/connect.js';
 import type { ConnectTicket } from '../src/domain/connect/connectTickets.js';
 import {
-  CABLE_CAPACITIES, LITIGE_ACTION_LABELS, MAX_HISTORY, NA_MANUAL_STAGES, NA_STAGE_LABELS, NF_ARTICLES, NF_TYPE_LABELS,
+  CABLE_CAPACITIES, LITIGE_ACTION_LABELS, MAX_HISTORY, NA_MANUAL_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
   canTake, emptyFollowUp, litigeMotif, litigeState, nfErrors, receptionSheet,
-  type GpsPoint, type LitigeActionKind, type NaFollowUp, type NaHistoryEntry, type NaStage, type NaTeam, type NfReport,
+  type CableLine, type CablePose, type GpsPoint, type LitigeActionKind, type NaFollowUp, type NaHistoryEntry, type NaStage, type NaTeam, type NfReport,
 } from '../src/domain/na/naFollowUp.js';
 import type { NaDashboard, NaRow, NaTechnician } from '../src/domain/na/payload.js';
+import { orienteurActivity, teamActivity } from '../src/domain/na/activity.js';
 import type { NaCompetence, Sector, Technician, User } from '../src/types/index.js';
 
 const col = () => adminDb().collection('naFollowUps');
@@ -39,13 +40,13 @@ async function context(user: User) {
     .map(t => ({ id: t.id, name: t.fullName, sectorId: t.sectorId, connectName: connectNameOf.get(t.sectorId) ?? null, competences: t.naCompetences ?? [] }))
     .filter(t => scope === null || (t.connectName && scope.includes(t.connectName)));
   const sectorContacts: Record<string, string[]> = {};
+  const orienteurs: { name: string; secteurs: string[] }[] = [];
   for (const u of usersSnap.docs.map(d => d.data() as User)) {
-    for (const id of u.sectorIds || []) {
-      const name = connectNameOf.get(id);
-      if (name) (sectorContacts[name] ??= []).push(u.name);
-    }
+    const secteurs = (u.sectorIds || []).map(id => connectNameOf.get(id)).filter((x): x is string => !!x);
+    for (const name of secteurs) (sectorContacts[name] ??= []).push(u.name);
+    orienteurs.push({ name: u.name, secteurs });
   }
-  return { scope, technicians, sectorContacts };
+  return { scope, technicians, sectorContacts, orienteurs };
 }
 
 const isNa = (t: ConnectTicket) => t.activite === 'Production';
@@ -71,8 +72,14 @@ async function dashboard(user: User): Promise<NaDashboard> {
         recycled: t.etat === 'en cours' && f.litigeAction?.kind === 'recyclage',
       };
     });
+  const open = rows.map(r => ({ ref: r.ref, secteur: r.secteur, etat: r.etat, stage: r.followUp.stage, litigeState: r.litigeState }));
+  const all = [...followUps.values()];
   return {
     import: meta && { filename: meta.filename, importedAt: meta.importedAt, periodFrom: meta.periodFrom, periodTo: meta.periodTo },
+    activity: {
+      teams: teamActivity(ctx.technicians, all, open, now),
+      orienteurs: user.role === 'MANAGER' ? orienteurActivity(ctx.orienteurs, all, open, now) : [],
+    },
     rows,
     technicians: ctx.technicians,
     sectorContacts: ctx.sectorContacts,
@@ -116,19 +123,26 @@ const gps = (v: any): GpsPoint | null => {
 function readReport(body: any): NfReport {
   const r = body.report ?? {};
   const articles: Record<string, number> = {};
-  for (const a of NF_ARTICLES) {
-    const v = num(r.articles?.[a.key]);
-    if (v != null && v !== 0) articles[a.key] = v;
+  // Every key is kept (unknown or cable keys are then refused by nfErrors); zero quantities are dropped
+  for (const k of Object.keys(r.articles ?? {}).slice(0, 60)) {
+    const v = num(r.articles[k]);
+    if (v !== 0) articles[k] = v ?? -1;
   }
-  for (const k of Object.keys(r.articles ?? {})) if (!NF_ARTICLES.some(a => a.key === k)) articles[k] = num(r.articles[k]) ?? 0;
-  const cap = num(r.capaciteCable);
+  const realisable = r.type === 'realisable';
+  const cables: CableLine[] = realisable ? [] : (Array.isArray(r.cables) ? r.cables.slice(0, 20) : []).map((l: any): CableLine => ({
+    pose: (['conduite', 'facade', 'immeuble', 'aerien'] as CablePose[]).includes(l?.pose) ? l.pose : ('' as CablePose),
+    conduite: l?.pose === 'conduite' && ['pco', 'trs', '64'].includes(l?.conduite) ? l.conduite : null,
+    capacite: (CABLE_CAPACITIES as readonly number[]).includes(Number(l?.capacite)) ? Number(l.capacite) : 0,
+    compteurDepart: num(l?.compteurDepart),
+    compteurArrivee: num(l?.compteurArrivee),
+    longueur: num(l?.longueur) ?? 0,
+  }));
   return {
-    type: r.type === 'realisable' ? 'realisable' : 'sortie_pco',
+    type: realisable ? 'realisable' : 'sortie_pco',
     cableBranchement: num(r.cableBranchement),
     sro: str(r.sro, 80), pco: str(r.pco, 80),
-    compteurDepart: num(r.compteurDepart), compteurArrivee: num(r.compteurArrivee),
-    capaciteCable: cap != null && (CABLE_CAPACITIES as readonly number[]).includes(cap) ? cap : null,
-    articles,
+    cables,
+    articles: realisable ? {} : articles,
     gpsPco: gps(r.gpsPco), gpsDerivation: gps(r.gpsDerivation), gpsSplitter: gps(r.gpsSplitter),
     date: str(r.date, 10),
     comment: str(r.comment),

@@ -169,7 +169,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
       fullName: newName.trim(),
       phone: newPhone.trim(),
       telegramChatId: newTelegram.trim() || undefined,
-      zoneIds: newSelectedZones,
+      zoneIds: newActivite === 'NA' ? [] : newSelectedZones,
       isActive: true,
       activite: newActivite,
       ...(newActivite === 'NA' ? { naCompetences: newCompetences } : {}),
@@ -225,7 +225,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
       phone: editPhone.trim(),
       telegramChatId: editTelegram.trim() || undefined,
       sectorId: editSectorId,
-      zoneIds: editSelectedZones,
+      zoneIds: editActivite === 'NA' ? [] : editSelectedZones,
       isActive: editIsActive,
       notes: editNotes.trim() || undefined,
       activite: editActivite,
@@ -635,8 +635,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
             </div>
           </div>
 
-          {/* Multi-Zone Assignment Checkboxes */}
-          <div className="pt-3 border-t border-slate-100">
+          {/* Multi-Zone Assignment Checkboxes (SAV only: an NA team only needs its sector) */}
+          {newActivite === 'SAV' && <div className="pt-3 border-t border-slate-100">
             <label className="text-xs font-bold text-slate-800 block mb-1.5 flex items-center justify-between">
               <span>Zones d'intervention affectées à ce technicien (Secteur : {allowedSectors.find(s => s.id === newSectorId)?.name})</span>
               <span className="text-[11px] font-normal text-slate-500">
@@ -671,7 +671,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                 </div>
               )}
             </div>
-          </div>
+          </div>}
 
           <div className="flex justify-end gap-2 pt-4 border-t border-slate-200">
             <button
@@ -829,8 +829,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                 </div>
               </div>
 
-              {/* Zones Checkboxes */}
-              <div className="pt-2 border-t border-slate-100">
+              {/* Zones Checkboxes (SAV only) */}
+              {editActivite === 'SAV' && <div className="pt-2 border-t border-slate-100">
                 <label className="text-xs font-bold text-slate-800 block mb-1">
                   Zones d'intervention couvertes ({zonesForEditSector.length} disponibles dans ce secteur)
                 </label>
@@ -850,7 +850,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               <div className="flex items-center gap-4 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">

@@ -78,19 +78,30 @@ try {
   const p = await post(orienteur, { action: 'PROGRESS', ref: target.ref, stage: 'tirage', comment: 'Tirage 120 m en conduite' });
   check('Avancement « Tirage câble » enregistré avec historique', p.status === 200 && p.body.stage === 'tirage' && p.body.history.length >= 2, p.body);
 
-  const bad = await post(orienteur, { action: 'NF', ref: target.ref, report: { type: 'sortie_pco', date: '2026-11-25', articles: {} } });
-  check('NF sortie PCO incomplet refusé (compteur, mètres, capacité…)', bad.status === 400 && /compteur/.test(bad.body.error), bad.body);
+  const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+  const bad = await post(orienteur, { action: 'NF', ref: target.ref, report: { type: 'sortie_pco', date: today, sro: 'X', pco: 'Y', cables: [{ pose: 'conduite', capacite: 16, longueur: 10 }], articles: { cond_pco: 5 } } });
+  check('NF incomplet refusé (conduite sans type, article de câble saisi à la main)', bad.status === 400 && /type de conduite/.test(bad.body.error) && /Article inconnu/.test(bad.body.error), bad.body);
+  // Two cables on the same ticket: 16 FO in conduit (drum counter), 64 FO on the facade (length)
   const nf = await post(orienteur, { action: 'NF', ref: target.ref, report: {
-    type: 'sortie_pco', date: '2026-11-25', sro: target.sro || 'SRO-TEST', pco: 'AS 422', compteurDepart: 907, compteurArrivee: 645, capaciteCable: 16,
-    cableBranchement: 35, articles: { cond_pco: 200, facade: 57, pco8: 1, deriv8: 1, splitter32: 1 }, gpsPco: { lat: 33.57573, lng: -7.56875 },
+    type: 'sortie_pco', date: today, sro: target.sro || 'SRO-TEST', pco: 'AS 422', cableBranchement: 35,
+    cables: [{ pose: 'conduite', conduite: 'pco', capacite: 16, compteurDepart: 907, compteurArrivee: 645 }, { pose: 'facade', capacite: 64, longueur: 57 }],
+    articles: { pco8: 1, deriv8: 1, splitter32: 1 }, gpsPco: { lat: 33.57573, lng: -7.56875 },
   } });
-  check('NF sortie PCO complet enregistré → étape « NF saisi »', nf.status === 200 && nf.body.stage === 'nf' && nf.body.nf.articles.cond_pco === 200, nf.body);
+  check('NF sortie PCO avec deux câbles enregistré → étape « NF saisi »', nf.status === 200 && nf.body.stage === 'nf' && nf.body.nf.cables.length === 2, nf.body);
   check('Plus d’avancement possible après le NF', (await post(orienteur, { action: 'PROGRESS', ref: target.ref, stage: 'tirage' })).status === 400);
 
-  const exp = await post(orienteur, { action: 'EXPORT', from: '2026-11-25', to: '2026-11-25' });
+  const exp = await post(orienteur, { action: 'EXPORT', from: today, to: today });
   const [h, , row] = exp.body.sheet ?? [];
-  check('Export au format AVANCEMENT GLOBAL (type, équipes, total câble, 1CF11, 3CF51)', exp.status === 200 && row?.[h.indexOf('N°DEMANDE')] === target.ref
-    && row[h.indexOf('CHEF D\'EQUIPE')] === 'E2E Câblage + E2E Réalisable' && row[h.indexOf('TOTAL DE CABLE')] === 262 && row[h.indexOf('1CF11')] === 200 && row[h.indexOf('3CF51')] === 1, exp.body);
+  check('Export AVANCEMENT GLOBAL : total 319 m, 1CF11 262 m, 1CF12 façade 57 m, PCO 1', exp.status === 200 && row?.[h.indexOf('N°DEMANDE')] === target.ref
+    && row[h.indexOf('CHEF D\'EQUIPE')] === 'E2E Câblage + E2E Réalisable' && row[h.indexOf('TOTAL DE CABLE')] === 319 && row[h.indexOf('1CF11')] === 262
+    && row[h.indexOf('1CF12')] === 57 && row[h.indexOf('3CF51')] === 1 && row[h.indexOf('CAPACITE (FO)')] === '16 / 64', { h, row });
+
+  const dash = await get(manager);
+  const teamCab = dash.activity.teams.find((t: any) => t.id === cab.id);
+  check('Avancement par équipe : le NF du jour et le câble sont crédités à l’équipe câblage', teamCab?.nfToday === 1 && teamCab?.cable30d === 319, teamCab);
+  const me = dash.activity.orienteurs.find((o: any) => o.name === 'E2E DISPATCHER' && o.secteurs.includes(target.secteur));
+  check('Suivi des orienteurs (manager) : saisies du jour comptées', (me?.saisiesToday ?? 0) >= 3 && me?.nf7d === 1, me);
+  check('Un orienteur ne voit pas le suivi des orienteurs', (await get(orienteur)).activity.orienteurs.length === 0);
 
   if (litige.length) {
     const l = litige.find((r: any) => r.secteur === target.secteur) ?? litige[0];

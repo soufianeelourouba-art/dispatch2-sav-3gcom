@@ -18,7 +18,7 @@ await page.getByPlaceholder('prenom.nom@3gcom.ma').fill(email);
 await page.getByPlaceholder('••••••••').fill(password);
 await page.getByRole('button', { name: 'Se connecter' }).click();
 await page.locator('header').waitFor({ timeout: 30000 });
-await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('button', { name: 'Suivi Connect', exact: true }).click();
+await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('button', { name: 'Tableau de bord SAV', exact: true }).click();
 await page.getByText('Où en sont les tickets Connect').waitFor({ timeout: 60000 }).catch(() => {});
 await page.waitForTimeout(1000);
 await page.screenshot({ path: join(outDir, '0-pilotage.png'), fullPage: true });

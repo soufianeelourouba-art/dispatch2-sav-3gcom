@@ -24,17 +24,17 @@ export function navItems(user: User, sumCheck: SumCheckResult): NavItem[] {
       { id: 'dispatch', label: 'Dispatch du jour', icon: Send, group: 'Opérations', badge: b.toAssign + b.zoneToMap, badgeTone: 'orange', primary: true },
       { id: 'suivi', label: 'Suivi direct', icon: Radio, group: 'Opérations', badge: b.litige, badgeTone: 'rose', primary: true },
       { id: 'files', label: 'Files spéciales', icon: Layers, group: 'Opérations', primary: true },
-      { id: 'connect', label: 'Suivi Connect', icon: GitCompareArrows, group: 'Opérations' },
-      { id: 'na', label: 'Suivi NA', icon: Cable, group: 'Opérations', primary: true },
+      { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Opérations' },
+      { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Opérations', primary: true },
       { id: 'import', label: 'Importer Excel', icon: FileSpreadsheet, group: 'Données' },
       { id: 'techniciens', label: 'Mes techniciens', icon: Users, group: 'Équipe' },
       { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Équipe', primary: true },
     ];
   }
   return [
-    { id: 'connect', label: 'Suivi Connect', icon: GitCompareArrows, group: 'Pilotage', primary: true },
-    { id: 'na', label: 'Suivi NA', icon: Cable, group: 'Pilotage', primary: true },
-    { id: 'manager-dashboard', label: 'Tableau de bord', icon: LayoutDashboard, group: 'Pilotage', primary: true },
+    { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Pilotage', primary: true },
+    { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Pilotage', primary: true },
+    { id: 'manager-dashboard', label: 'Suivi terrain SAV', icon: LayoutDashboard, group: 'Pilotage', primary: true },
     { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Pilotage', primary: true },
     { id: 'import', label: 'Import Excel', icon: FileSpreadsheet, group: 'Données', primary: true },
     { id: 'referentiel', label: 'Référentiel', icon: Network, group: 'Organisation' },

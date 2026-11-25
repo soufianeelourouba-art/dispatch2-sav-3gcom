@@ -1,4 +1,4 @@
-// Screens of "Suivi NA" on the LOCAL dev server (test project), for a visual check.
+// Screens of the "Tableau de bord NA" on the LOCAL dev server (test project), manager account (read-only).
 //   npx jiti scripts/screenshots-na.ts <output-dir> <base-url> <email> <password>
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,23 +16,17 @@ await page.getByPlaceholder('prenom.nom@3gcom.ma').fill(email);
 await page.getByPlaceholder('••••••••').fill(password);
 await page.getByRole('button', { name: 'Se connecter' }).click();
 await page.locator('header').waitFor({ timeout: 30000 });
-await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('button', { name: 'Suivi NA', exact: true }).click();
-await page.getByText('Instance Connect — avancement saisi').waitFor({ timeout: 60000 });
-await page.waitForTimeout(800);
+await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('button', { name: 'Tableau de bord NA', exact: true }).click();
+await page.getByText('Avancement par équipe').waitFor({ timeout: 60000 });
+await page.waitForTimeout(1000);
 await page.screenshot({ path: join(outDir, '1-na-dashboard.png') });
+await page.getByText('Avancement par équipe').scrollIntoViewIfNeeded();
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(outDir, '2-na-equipes-orienteurs.png') });
 await page.getByRole('button', { name: /litige\(s\) NA à traiter/ }).click().catch(() => {});
 await page.waitForTimeout(800);
-await page.getByRole('button', { name: 'Suivre' }).first().click().catch(() => page.getByText('Suivre').first().click());
-await page.waitForTimeout(800);
-await page.screenshot({ path: join(outDir, '2-na-litige.png') });
-await page.keyboard.press('Escape');
-await page.getByRole('button', { name: 'Fermer' }).first().click();
-await page.getByRole('button', { name: 'Instance', exact: true }).click();
-await page.getByText('Suivre').first().click();
-await page.waitForTimeout(500);
-await page.getByRole('button', { name: 'Passer en NF…' }).click();
-await page.waitForTimeout(500);
-await page.locator('.max-w-2xl').evaluate(el => el.scrollTo(0, 600));
-await page.screenshot({ path: join(outDir, '3-na-nf.png') });
+await page.getByText('Voir', { exact: true }).first().click();
+await page.waitForTimeout(1000);
+await page.screenshot({ path: join(outDir, '3-na-fiche-lecture-seule.png') });
 await browser.close();
 console.log(errors.length ? `Erreurs navigateur :\n- ${[...new Set(errors)].join('\n- ')}` : 'Aucune erreur navigateur.');

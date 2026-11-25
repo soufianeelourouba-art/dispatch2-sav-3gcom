@@ -3,6 +3,7 @@ import type { NaCompetence } from '../../types/index.js';
 import type { Location } from '../connect/sectorRules.js';
 import type { Operateur, Etat } from '../connect/connectTickets.js';
 import type { LitigeState, NaFollowUp } from './naFollowUp.js';
+import type { OrienteurActivity, TeamActivity } from './activity.js';
 
 export interface NaRow {
   ref: string;
@@ -32,6 +33,8 @@ export interface NaRow {
 export interface NaTechnician { id: string; name: string; sectorId: string; connectName: string | null; competences: NaCompetence[] }
 
 export interface NaDashboard {
+  /** What the teams and (manager only) the orienteurs did */
+  activity: { teams: TeamActivity[]; orienteurs: OrienteurActivity[] };
   import: { filename: string; importedAt: string; periodFrom: string | null; periodTo: string | null } | null;
   rows: NaRow[];
   technicians: NaTechnician[];

@@ -12,6 +12,7 @@ import { ageHours } from '../../domain/connect/pilotage';
 import { NaTicketDrawer } from './NaTicketDrawer';
 import { LITIGE_CHIP, STAGE_CHIP } from './naStyles';
 import { AlertTriangle, ChevronDown, ChevronRight, Download, Phone, RefreshCw, Search, X } from 'lucide-react';
+import { NetworkCompare, OrienteursActivity, TeamsActivity } from './NaActivity';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 const fmtAge = (h: number | null) => (h == null ? '—' : h < 24 ? `${Math.round(h)} h` : `${Math.floor(h / 24)} j`);
@@ -20,23 +21,33 @@ type EtatF = 'en cours' | 'litige' | 'tous';
 interface Filter { etat: EtatF; dc: string | null; secteur: string | null; stage: NaStage | null; litige: LitigeState | 'alerte' | null; reseau: '' | 'IAM' | 'Dégroupage'; search: string }
 const NO_FILTER: Filter = { etat: 'tous', dc: null, secteur: null, stage: null, litige: null, reseau: '', search: '' };
 
-interface Stats { instance: number; byStage: Record<NaStage, number>; litiges: number; byLitige: Record<LitigeState, number>; alertes: number }
+interface Stats {
+  instance: number; byStage: Record<NaStage, number>; litiges: number; byLitige: Record<LitigeState, number>; alertes: number;
+  /** IAM / unbundling split */
+  instanceIam: number; litigesIam: number;
+}
 function stats(rows: NaRow[]): Stats {
   const byStage = Object.fromEntries(NA_STAGES.map(s => [s, 0])) as Record<NaStage, number>;
   const byLitige = { sans_action: 0, en_attente_iam: 0, iam_sans_reponse: 0, en_traitement: 0, traitement_retard: 0 } as Record<LitigeState, number>;
-  let instance = 0, litiges = 0, alertes = 0;
+  let instance = 0, litiges = 0, alertes = 0, instanceIam = 0, litigesIam = 0;
   for (const r of rows) {
+    const iam = r.reseau === 'IAM';
     if (r.etat === 'litige') {
       litiges++;
+      if (iam) litigesIam++;
       byLitige[r.litigeState!]++;
       if (LITIGE_ALERT_STATES.has(r.litigeState!)) alertes++;
     } else {
       instance++;
+      if (iam) instanceIam++;
       byStage[r.followUp.stage]++;
     }
   }
-  return { instance, byStage, litiges, byLitige, alertes };
+  return { instance, byStage, litiges, byLitige, alertes, instanceIam, litigesIam };
 }
+const split = (all: number, iam: number) => `IAM ${fmt(iam)} · Dégroupage ${fmt(all - iam)}`;
+type Reseau = '' | 'IAM' | 'Dégroupage';
+const inReseau = (r: NaRow, reseau: Reseau) => !reseau || (reseau === 'IAM' ? r.reseau === 'IAM' : r.reseau !== 'IAM');
 
 /**
  * "Suivi NA": the open NA tickets of Connect (official source), with the daily follow-up typed by the
@@ -67,7 +78,11 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
   useEffect(() => { void load(); }, [load]);
 
   const now = useMemo(() => new Date(), [data]);
-  const rows = data?.rows ?? [];
+  // The network filter applies to the whole dashboard
+  const [reseau, setReseau] = useState<Reseau>('');
+  const allRows = data?.rows ?? [];
+  const rows = useMemo(() => allRows.filter(r => inReseau(r, reseau)), [allRows, reseau]);
+  const readOnly = !!data?.isManager;
   const total = useMemo(() => stats(rows), [rows]);
   const dcs = useMemo(() => {
     const known = Object.keys(DC_SECTORS);
@@ -101,7 +116,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
     setFilter({ ...NO_FILTER, reseau: filter.reseau, ...f });
     setTimeout(() => document.getElementById('na-liste')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
-  const current = open ? rows.find(r => r.ref === open) ?? null : null;
+  const current = open ? allRows.find(r => r.ref === open) ?? null : null;
 
   const runExport = async () => {
     if (!exportRange) return;
@@ -164,16 +179,25 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
         </button>
       )}
 
+      {/* Network: filters the whole dashboard */}
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="font-bold text-slate-600">Réseau</span>
+        <Seg value={reseau} onChange={setReseau} options={[['', 'IAM + dégroupage'], ['IAM', 'IAM'], ['Dégroupage', 'Dégroupage (Inwi, Orange)']]} />
+      </div>
+
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Kpi label="NA en instance Connect" value={total.instance} caption="base de paiement" onClick={() => pick({ etat: 'en cours' })} />
+        <Kpi label="NA en instance Connect" value={total.instance} caption={split(total.instance, total.instanceIam)} onClick={() => pick({ etat: 'en cours' })} />
         <Kpi label="Non affectés" value={total.byStage.non_affecte} caption="aucune équipe" tone="text-rose-600" onClick={() => pick({ etat: 'en cours', stage: 'non_affecte' })} />
         <Kpi label="En cours terrain" value={total.byStage.affecte + total.byStage.rdv + total.byStage.tirage + total.byStage.raccordement}
           caption={`${fmt(total.byStage.rdv)} RDV · ${fmt(total.byStage.tirage)} tirage · ${fmt(total.byStage.raccordement)} raccordement`} tone="text-sky-700" onClick={() => pick({ etat: 'en cours' })} />
         <Kpi label="NF saisis, ouverts Connect" value={total.byStage.nf} caption="à clôturer dans Connect" tone="text-emerald-700" onClick={() => pick({ etat: 'en cours', stage: 'nf' })} />
-        <Kpi label="Litiges NA" value={total.litiges} caption={`${fmt(total.alertes)} en alerte · ${fmt(total.byLitige.en_attente_iam)} en attente IAM`} tone="text-rose-600"
+        <Kpi label="Litiges NA" value={total.litiges} caption={split(total.litiges, total.litigesIam)} tone="text-rose-600"
           highlight={total.alertes > 0} onClick={() => pick({ etat: 'litige' })} />
       </div>
+
+      {/* IAM vs unbundling, whatever the filter */}
+      <NetworkCompare rows={allRows} onPick={(r, f) => { setReseau(r); pick(f); }} />
 
       {/* Matrix */}
       <section className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto">
@@ -216,13 +240,16 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
         </table>
       </section>
 
+      {/* Teams and orienteurs */}
+      <TeamsActivity teams={data?.activity.teams ?? []} />
+      {readOnly && <OrienteursActivity orienteurs={data?.activity.orienteurs ?? []} />}
+
       {/* List */}
       <section id="na-liste" className="bg-white rounded-2xl border border-slate-200/80 scroll-mt-4">
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100 text-xs">
           <h3 className="text-sm font-bold text-slate-900 mr-2">Tickets NA — {fmt(listed.length)}</h3>
           <Seg value={filter.etat} onChange={v => setFilter(f => ({ ...f, etat: v, stage: v === 'litige' ? null : f.stage, litige: v === 'en cours' ? null : f.litige }))}
             options={[['tous', 'Tous'], ['en cours', 'Instance'], ['litige', 'Litiges']]} />
-          <Seg value={filter.reseau} onChange={v => setFilter(f => ({ ...f, reseau: v }))} options={[['', 'Tous réseaux'], ['IAM', 'IAM'], ['Dégroupage', 'Dégroupage']]} />
           {(filter.dc || filter.secteur || filter.stage || filter.litige) && (
             <button onClick={() => setFilter(f => ({ ...NO_FILTER, etat: f.etat, reseau: f.reseau, search: f.search }))} className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 font-semibold">
               {[filter.secteur === '__none' ? 'Non classés' : filter.secteur ?? (filter.dc ? DC_LABELS[filter.dc] : null), filter.stage && NA_STAGE_LABELS[filter.stage], filter.litige && (filter.litige === 'alerte' ? 'Litiges en alerte' : LITIGE_STATE_LABELS[filter.litige])].filter(Boolean).join(' · ')}
@@ -264,7 +291,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
                   </td>
                   <td className="px-2 text-slate-700">{[r.followUp.cablage && `Câbl. ${r.followUp.cablage.name}`, r.followUp.realisable && `Réal. ${r.followUp.realisable.name}`].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-2 text-slate-500">{r.followUp.updatedAt ? `${new Date(r.followUp.updatedAt).toLocaleDateString('fr-FR')} · ${r.followUp.updatedBy}` : 'jamais'}</td>
-                  <td className="px-2 text-right"><span className="px-2.5 py-1 rounded-lg bg-brand-navy-900 text-white font-bold">Suivre</span></td>
+                  <td className="px-2 text-right"><span className="px-2.5 py-1 rounded-lg bg-brand-navy-900 text-white font-bold">{readOnly ? 'Voir' : 'Suivre'}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -279,7 +306,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
       </section>
 
       {current && data && (
-        <NaTicketDrawer row={current} technicians={data.technicians} onClose={() => setOpen(null)}
+        <NaTicketDrawer row={current} technicians={data.technicians} readOnly={readOnly} onClose={() => setOpen(null)}
           onSaved={async () => { await load(); }} />
       )}
     </div>
@@ -308,12 +335,21 @@ const MatrixRow: React.FC<{ label: React.ReactNode; stats: Stats; strong?: boole
       <button disabled={!n} onClick={() => onPick(f)} className={`w-full text-right px-1.5 py-1 rounded-md tabular-nums hover:bg-slate-100 ${n ? cls : 'text-slate-300'} ${strong ? 'font-bold' : 'font-semibold'}`}>{fmt(n)}</button>
     </td>
   );
+  // Total with its IAM / unbundling split
+  const total = (n: number, iam: number, f: Partial<Filter>) => (
+    <td className="px-1 text-right">
+      <button disabled={!n} onClick={() => onPick(f)} className={`w-full text-right px-1.5 py-1 rounded-md hover:bg-slate-100 ${n ? 'text-slate-900' : 'text-slate-300'}`}>
+        <span className={`block tabular-nums ${strong ? 'font-bold' : 'font-semibold'}`}>{fmt(n)}</span>
+        {n > 0 && <span className="block text-[10px] font-normal text-slate-500 whitespace-nowrap">IAM {fmt(iam)} · Dég. {fmt(n - iam)}</span>}
+      </button>
+    </td>
+  );
   return (
     <tr className={strong ? 'border-t border-slate-200 bg-slate-50/60' : 'border-t border-slate-50'}>
       <td className="px-3 py-1.5">{label}</td>
-      {cell(s.instance, { etat: 'en cours' }, 'text-slate-900')}
+      {total(s.instance, s.instanceIam, { etat: 'en cours' })}
       {NA_STAGES.map(st => <React.Fragment key={st}>{cell(s.byStage[st], { etat: 'en cours', stage: st }, st === 'non_affecte' ? 'text-rose-600' : st === 'nf' ? 'text-emerald-700' : 'text-sky-700')}</React.Fragment>)}
-      {cell(s.litiges, { etat: 'litige' }, 'text-slate-900')}
+      {total(s.litiges, s.litigesIam, { etat: 'litige' })}
       {cell(s.byLitige.sans_action, { etat: 'litige', litige: 'sans_action' }, 'text-rose-600')}
       {cell(s.byLitige.iam_sans_reponse, { etat: 'litige', litige: 'iam_sans_reponse' }, 'text-rose-600')}
       {cell(s.byLitige.traitement_retard, { etat: 'litige', litige: 'traitement_retard' }, 'text-rose-600')}

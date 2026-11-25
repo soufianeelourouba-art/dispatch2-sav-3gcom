@@ -40,7 +40,7 @@ export const NF_TYPE_LABELS: Record<NfType, string> = { realisable: 'Réalisable
 export interface NfArticle { key: string; code: string; label: string; unit: 'ml' | 'U'; group: 'cable' | 'equipement' }
 
 export const NF_ARTICLES: NfArticle[] = [
-  // Cable beyond the drop cable (billable), by laying mode — "FO16 et plus": conduit / PEHD, facade, aerial
+  // Cable beyond the drop cable (billable), by laying mode — computed from the cable lines of the report
   { key: 'cond_pco', code: '1CF11', label: 'Câble en conduite / sous PEHD — PCO', unit: 'ml', group: 'cable' },
   { key: 'cond_trs', code: '1CF11', label: 'Câble en conduite / sous PEHD — TRS', unit: 'ml', group: 'cable' },
   { key: 'cond_64', code: '1CF11', label: 'Câble en conduite / sous PEHD — 64 FO', unit: 'ml', group: 'cable' },
@@ -65,7 +65,42 @@ export const NF_ARTICLES: NfArticle[] = [
   { key: 'poteau_depose', code: '3CC30', label: 'Dépose poteau simple', unit: 'U', group: 'equipement' },
   { key: 'tube_montee', code: '4CC16', label: 'Tube de montée avec 3 brides', unit: 'U', group: 'equipement' },
 ];
+
+/** Equipment by category: the orienteur picks a category, then the type, then the quantity. */
+export const EQUIPMENT_GROUPS: { key: string; label: string; options: { key: string; label: string }[] }[] = [
+  { key: 'pco', label: 'PCO', options: [{ key: 'pco8', label: 'PCO 8 FO' }] },
+  { key: 'splitter', label: 'Splitter', options: [{ key: 'splitter32', label: 'Splitter 32 FO' }] },
+  { key: 'derivation', label: 'Dérivation', options: [
+    { key: 'deriv2', label: '1 à 2 fibres' }, { key: 'deriv4', label: '4 fibres' }, { key: 'deriv8', label: '8 fibres' },
+    { key: 'deriv16', label: '16 fibres' }, { key: 'deriv24', label: '24 fibres' }] },
+  { key: 'joint', label: 'Joint', options: [
+    { key: 'joint16', label: '16 FO' }, { key: 'joint24', label: '24 FO' }, { key: 'joint56', label: '56 FO' },
+    { key: 'joint64', label: '64 FO' }, { key: 'joint96', label: '96 FO' }, { key: 'joint144', label: '144 FO' }] },
+  { key: 'poteau', label: 'Poteau', options: [{ key: 'poteau_pose', label: 'Pose poteau simple' }, { key: 'poteau_depose', label: 'Dépose poteau simple' }] },
+  { key: 'tube', label: 'Tube de montée', options: [{ key: 'tube_montee', label: 'Tube de montée 3 brides' }] },
+];
+
 export const CABLE_CAPACITIES = [8, 16, 24, 56, 64, 96, 144] as const;
+export type CablePose = 'conduite' | 'facade' | 'immeuble' | 'aerien';
+export const CABLE_POSE_LABELS: Record<CablePose, string> = { conduite: 'Conduite / sous PEHD', facade: 'Façade', immeuble: 'Immeuble', aerien: 'Aérien' };
+/** Conduit lines of the price list (1CF11 PCO / TRS / 64) */
+export type ConduiteType = 'pco' | 'trs' | '64';
+export const CONDUITE_LABELS: Record<ConduiteType, string> = { pco: 'PCO', trs: 'TRS', '64': '64 FO' };
+
+/** One cable laid on the ticket — several per ticket (e.g. 64 FO in conduit, then 16 FO on the facade). */
+export interface CableLine {
+  pose: CablePose;
+  conduite: ConduiteType | null;
+  capacite: number;
+  /** Drum counter, optional: the length is |départ − arrivée| when both are given */
+  compteurDepart: number | null;
+  compteurArrivee: number | null;
+  longueur: number;
+}
+
+export const lineLength = (l: Pick<CableLine, 'compteurDepart' | 'compteurArrivee' | 'longueur'>) =>
+  l.compteurDepart != null && l.compteurArrivee != null ? Math.abs(l.compteurDepart - l.compteurArrivee) : l.longueur;
+export const cableArticleKey = (l: Pick<CableLine, 'pose' | 'conduite'>) => (l.pose === 'conduite' ? `cond_${l.conduite ?? 'pco'}` : l.pose);
 
 export interface GpsPoint { lat: number; lng: number }
 
@@ -76,11 +111,8 @@ export interface NfReport {
   /** Sortie PCO */
   sro: string;
   pco: string;
-  /** Cable drum counter, start / end: total laid = |départ − arrivée| */
-  compteurDepart: number | null;
-  compteurArrivee: number | null;
-  capaciteCable: number | null;
-  /** Article key → quantity */
+  cables: CableLine[];
+  /** Equipment article key → quantity */
   articles: Record<string, number>;
   gpsPco: GpsPoint | null;
   gpsDerivation: GpsPoint | null;
@@ -89,43 +121,52 @@ export interface NfReport {
   comment: string;
 }
 
-export const cableTotal = (r: Pick<NfReport, 'compteurDepart' | 'compteurArrivee'>) =>
-  r.compteurDepart != null && r.compteurArrivee != null ? Math.abs(r.compteurDepart - r.compteurArrivee) : null;
+export const cableTotal = (r: Pick<NfReport, 'cables'>) => (r.cables ?? []).reduce((n, l) => n + lineLength(l), 0);
 
-export const cableByMode = (r: Pick<NfReport, 'articles'>) =>
-  NF_ARTICLES.filter(a => a.group === 'cable').reduce((n, a) => n + (r.articles[a.key] ?? 0), 0);
+/** Every billable quantity of the report: equipment + cable metres summed by price-list line. */
+export function articleQuantities(r: Pick<NfReport, 'cables' | 'articles'>): Record<string, number> {
+  const q: Record<string, number> = { ...r.articles };
+  for (const l of r.cables ?? []) {
+    const k = cableArticleKey(l);
+    q[k] = (q[k] ?? 0) + lineLength(l);
+  }
+  return q;
+}
 
 /** Problems that block the NF (empty list = valid). */
 export function nfErrors(r: NfReport, teams: { cablage: NaTeam | null; realisable: NaTeam | null }): string[] {
   const e: string[] = [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date)) e.push('Date du NF manquante.');
   for (const [k, v] of Object.entries(r.articles)) {
-    if (!NF_ARTICLES.some(a => a.key === k)) e.push(`Article inconnu : ${k}.`);
-    else if (!Number.isFinite(v) || v < 0) e.push(`Quantité invalide pour ${NF_ARTICLES.find(a => a.key === k)!.label}.`);
+    const a = NF_ARTICLES.find(x => x.key === k);
+    if (!a || a.group !== 'equipement') e.push(`Article inconnu : ${k}.`);
+    else if (!Number.isInteger(v) || v < 0) e.push(`Quantité invalide pour ${a.label}.`);
   }
+  if (r.cableBranchement != null && r.cableBranchement < 0) e.push('Longueur du câble de branchement invalide.');
   if (r.type === 'realisable') {
     if (!r.cableBranchement || r.cableBranchement <= 0) e.push('Réalisable : longueur du câble de branchement obligatoire.');
     if (!teams.realisable && !teams.cablage) e.push('Aucune équipe affectée au ticket.');
   } else {
     if (!r.sro.trim()) e.push('Sortie PCO : SRO obligatoire.');
     if (!r.pco.trim()) e.push('Sortie PCO : référence du PCO obligatoire.');
-    if (r.compteurDepart == null || r.compteurArrivee == null) e.push('Sortie PCO : compteur départ et arrivée du câble obligatoires.');
-    if (cableByMode(r) <= 0) e.push('Sortie PCO : indiquez les mètres de câble posés par mode de pose (conduite / PEHD, façade, aérien…).');
-    if (!r.capaciteCable) e.push('Sortie PCO : capacité du câble posé obligatoire.');
+    if (!r.cables.length) e.push('Sortie PCO : ajoutez au moins un câble posé.');
+    r.cables.forEach((l, i) => {
+      const n = `Câble ${i + 1}`;
+      if (!CABLE_POSE_LABELS[l.pose]) e.push(`${n} : mode de pose manquant.`);
+      if (l.pose === 'conduite' && !l.conduite) e.push(`${n} : type de conduite manquant (PCO, TRS, 64 FO).`);
+      if (!(CABLE_CAPACITIES as readonly number[]).includes(l.capacite)) e.push(`${n} : capacité manquante.`);
+      if (!(lineLength(l) > 0)) e.push(`${n} : longueur manquante.`);
+    });
     if (!teams.cablage) e.push('Sortie PCO : aucune équipe câblage affectée.');
   }
-  if (r.cableBranchement != null && r.cableBranchement < 0) e.push('Longueur du câble de branchement invalide.');
   return e;
 }
 
 /** Non-blocking warnings shown before saving. */
 export function nfWarnings(r: NfReport): string[] {
   const w: string[] = [];
-  const total = cableTotal(r);
-  const byMode = cableByMode(r);
-  if (r.type === 'sortie_pco' && total != null && byMode > 0 && Math.abs(total - byMode) > Math.max(10, total * 0.1)) {
-    w.push(`Le compteur donne ${total} m mais les modes de pose totalisent ${byMode} m.`);
-  }
+  if (r.type === 'sortie_pco' && !Object.values(r.articles).some(v => v > 0)) w.push('Aucun équipement déclaré (PCO, splitter, dérivation…).');
+  if (r.type === 'sortie_pco' && cableTotal(r) > 2000) w.push(`Longueur totale élevée : ${cableTotal(r)} m.`);
   return w;
 }
 
@@ -222,12 +263,17 @@ export function receptionSheet(items: { ref: string; secteur: string | null; dc:
   const head2 = ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ...NF_ARTICLES.map(a => `${a.label} (${a.unit})`), 'Fourniture tube de montée galvanisé (U)', ''];
   const rows = items.filter(i => i.followUp.nf).map(({ ref, secteur, dc, adresse, followUp: f }) => {
     const r = f.nf!;
+    const q = articleQuantities(r);
     const teams = [f.cablage?.name, f.realisable?.name].filter((x, i, a) => x && a.indexOf(x) === i).join(' + ');
+    // Drum counter: given only when the ticket has a single cable measured with it
+    const one = r.cables?.length === 1 ? r.cables[0] : null;
+    const total = cableTotal(r);
     return [
-      r.type, teams, r.date.split('-').reverse().join('/'), ref, dc, secteur ?? '', r.compteurDepart ?? '', r.compteurArrivee ?? '', cableTotal(r) ?? '', r.capaciteCable ?? '', adresse,
+      r.type, teams, r.date.split('-').reverse().join('/'), ref, dc, secteur ?? '', one?.compteurDepart ?? '', one?.compteurArrivee ?? '', total || '',
+      [...new Set((r.cables ?? []).map(l => l.capacite))].join(' / '), adresse,
       r.gpsPco?.lat ?? '', r.gpsPco?.lng ?? '', r.gpsDerivation?.lat ?? '', r.gpsDerivation?.lng ?? '', r.gpsSplitter?.lat ?? '', r.gpsSplitter?.lng ?? '',
       r.sro, r.pco, r.cableBranchement ?? '',
-      ...NF_ARTICLES.map(a => (r.articles[a.key] ? r.articles[a.key] : '')), r.articles.tube_montee || '', r.comment,
+      ...NF_ARTICLES.map(a => (q[a.key] ? q[a.key] : '')), q.tube_montee || '', r.comment,
     ];
   });
   return [head1, head2, ...rows];

@@ -33,7 +33,7 @@ async function tempAccount(role: 'MANAGER' | 'DISPATCHER') {
 
 const SCREENS = {
   MANAGER: [
-    ['manager-dashboard', 'Tableau de bord'],
+    ['manager-dashboard', 'Suivi terrain SAV'],
     ['referentiel', 'Référentiel'],
     ['techniciens', 'Techniciens'],
     ['import', 'Import Excel'],
