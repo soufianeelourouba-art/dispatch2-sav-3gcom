@@ -76,7 +76,8 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
 
   // Open tickets only (closed ones are not shown on the screen); orienteurs: their sectors (true sector after corrections)
   const rows: ConnectRow[] = tickets
-    .filter(t => t.etat !== 'clos' && visible(scope, t.secteur) && (t.activite === 'SAV' || canSee(user, 'NA')))
+    // SAV only: the NA tickets have their own dashboard (/api/na)
+    .filter(t => t.etat !== 'clos' && t.activite === 'SAV' && visible(scope, t.secteur))
     .map(({ raw, ...t }) => {
       const d = dispatchByRef.get(t.ref.trim());
       return {

@@ -14,11 +14,10 @@ import { ReassignDialog, type ReassignRequest } from './ReassignDialog';
 import { ReconciliationPanel } from './ReconciliationPanel';
 import { ConnectImportPanel } from './ConnectImportPanel';
 import { CorrectionsPanel } from './CorrectionsPanel';
-import { EligibilityPanel } from './EligibilityPanel';
 import { PilotagePanel } from './PilotagePanel';
 import { AlertTriangle, CheckCircle2, ChevronRight, Download, MapPin, RefreshCw, Search, X } from 'lucide-react';
 
-type Tab = 'pilotage' | 'dashboard' | 'gaps' | 'corrections' | 'eligibility' | 'import';
+type Tab = 'pilotage' | 'dashboard' | 'gaps' | 'corrections' | 'import';
 type OperateurFiltre = '' | 'IAM' | 'Dégroupage' | 'Inwi' | 'Orange';
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
@@ -47,6 +46,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('pilotage');
 
+  // SAV only: the NA tickets have their own dashboard
   const [activite, setActivite] = useState<ActiviteFiltre>('SAV');
   const [etat, setEtat] = useState<EtatFiltre>('en cours');
   const [operateur, setOperateur] = useState<OperateurFiltre>('');
@@ -243,7 +243,6 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
     ['dashboard', 'Volumes et carte', null],
     ['gaps', 'Rapprochement', absentCount],
     ['corrections', 'Corrections', data?.corrections.length ?? 0],
-    ['eligibility', 'Éligibilité', null],
     ...(data?.canImport ? [['import', 'Import Connect', null] as [Tab, string, null]] : []),
   ];
 
@@ -287,7 +286,6 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
       )}
 
       {tab === 'import' && data?.canImport && <ConnectImportPanel current={data.import} onImported={() => { void load(); setTab('pilotage'); }} />}
-      {tab === 'eligibility' && <EligibilityPanel isManager={!!data?.canImport} />}
       {tab === 'corrections' && <CorrectionsPanel corrections={data?.corrections ?? []} onCancel={cancelCorrection} />}
       {tab === 'gaps' && data && <ReconciliationPanel gaps={data.gaps} sectorContacts={data.sectorContacts} onOpenDispatchTicket={openDispatchTicket} />}
 
@@ -321,11 +319,6 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
 
           {/* Filters of the map and the list */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-              {ACTIVITES.map(a => (
-                <button key={a.key} onClick={() => setActivite(a.key)} className={`px-3 py-1.5 rounded-lg font-bold ${activite === a.key ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>{a.label}</button>
-              ))}
-            </div>
             <div className="flex gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
               {ETATS.map(e => (
                 <button key={e.key} onClick={() => setEtat(e.key)}
@@ -337,9 +330,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
             <select value={operateur} onChange={e => setOperateur(e.target.value as OperateurFiltre)} className="border border-slate-200 rounded-xl px-2.5 py-2 bg-white" aria-label="Réseau">
               <option value="">IAM + dégroupage</option>
               <option value="IAM">IAM</option>
-              <option value="Dégroupage">Dégroupage (Inwi + Orange)</option>
-              <option value="Inwi">Inwi</option>
-              <option value="Orange">Orange</option>
+              <option value="Dégroupage">Dégroupage</option>
             </select>
             <select value={statut} onChange={e => setStatut(e.target.value)} className="border border-slate-200 rounded-xl px-2.5 py-2 bg-white" aria-label="Statut">
               <option value="">Tous les statuts</option>

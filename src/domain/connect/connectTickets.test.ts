@@ -14,14 +14,14 @@ const row = (extra: Record<string, string> = {}): Record<string, string> => ({
 });
 
 describe('état de suivi', () => {
-  it('Suspendu, Gelée et NOK sont en litige, jamais en cours', () => {
-    for (const s of ['Suspendu', 'Gelée', 'Intervention Terminée NOK', 'Traitement IAM Qualification NOK', 'Traitement Qualification NOK']) {
+  it('Suspendu, Gelée, NOK et Traitement PBC sont en litige, jamais en cours', () => {
+    for (const s of ['Suspendu', 'Gelée', 'Intervention Terminée NOK', 'Traitement IAM Qualification NOK', 'Traitement Qualification NOK', 'Traitement PBC en Cours']) {
       expect(etatOf(s)).toBe('litige');
     }
   });
   it('clos et en cours', () => {
     for (const s of ['Clos', 'Terminée', 'Annulée', 'Intervention Terminée']) expect(etatOf(s)).toBe('clos');
-    for (const s of ['Nouvelle', 'En cours', 'Planifié', 'En attente de qualification', 'Traitement PBC en Cours']) expect(etatOf(s)).toBe('en cours');
+    for (const s of ['Nouvelle', 'En cours', 'Planifié', 'En attente de qualification']) expect(etatOf(s)).toBe('en cours');
   });
 });
 

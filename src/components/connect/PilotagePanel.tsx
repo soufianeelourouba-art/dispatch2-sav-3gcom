@@ -39,7 +39,8 @@ export const PilotagePanel: React.FC<{
   scope: string[] | null;
   onOpenDispatchTicket: (id: string) => void;
 }> = ({ tickets, sectorContacts, scope, onOpenDispatchTicket }) => {
-  const [activite, setActivite] = useState<Activite>('SAV');
+  // SAV only (the NA tickets have their own dashboard)
+  const activite: Activite = 'SAV';
   const [base, setBase] = useState<Base>('en cours');
   const [reseau, setReseau] = useState<Reseau>('');
   const [ageF, setAgeF] = useState<AgeFiltre>('');
@@ -50,7 +51,7 @@ export const PilotagePanel: React.FC<{
   const rows = useMemo(() => pilotRows(
     tickets.filter(t => !t.horsZone && t.etat !== 'clos'
       && (base === 'ouverts' || t.etat === base)
-      && (activite === 'toutes' || t.activite === activite)
+      && t.activite === activite
       && (!reseau || (reseau === 'IAM' ? t.reseau === 'IAM' : isDegroupage(t.reseau)))),
     now,
   ).filter(r => !ageF || (ageF === 'late' ? r.late : r.age === 'ge7j')), [tickets, base, activite, reseau, ageF, now]);
@@ -85,7 +86,7 @@ export const PilotagePanel: React.FC<{
     setTimeout(() => document.getElementById('pilotage-liste')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
   const baseLabel = base === 'en cours' ? 'instance' : base === 'litige' ? 'litige Connect' : 'instance + litige';
-  const filterLabel = [activite === 'Production' ? 'NA' : activite === 'toutes' ? 'SAV + NA' : 'SAV', baseLabel, reseau, ageF === 'late' ? 'hors SLA 24 h' : ageF === 'ge7j' ? '≥ 7 jours' : '']
+  const filterLabel = ['SAV', baseLabel, reseau, ageF === 'late' ? 'hors SLA 24 h' : ageF === 'ge7j' ? '≥ 7 jours' : '']
     .filter(Boolean).join(' · ');
 
   const exportList = () => {
@@ -112,7 +113,6 @@ export const PilotagePanel: React.FC<{
     <div className="space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Segmented value={activite} onChange={setActivite} options={[['SAV', 'SAV'], ['Production', 'NA'], ['toutes', 'SAV + NA']]} />
         <Segmented value={base} onChange={setBase} options={[['en cours', 'Instance Connect'], ['litige', 'Litige Connect'], ['ouverts', 'Instance + litige']]} />
         <Segmented value={reseau} onChange={setReseau} options={[['', 'Tous réseaux'], ['IAM', 'IAM'], ['Dégroupage', 'Dégroupage']]} />
         <Segmented value={ageF} onChange={setAgeF} options={[['', 'Toute ancienneté'], ['late', '> 24 h'], ['ge7j', '≥ 7 jours']]} />

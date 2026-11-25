@@ -91,7 +91,9 @@ export function parseGps(value: unknown): { lat: number; lng: number } | null {
  * - en cours: everything else (new, in progress, planned, waiting for qualification, PBC…).
  */
 export function etatOf(statut: string): Etat {
-  if (/nok|suspendu|gel[ée]e/i.test(statut)) return 'litige';
+  // "Traitement PBC en Cours" (point bloquant: PCO saturé / absent, GC…) is a litige too: manager's
+  // decision of 2026-11-25 (SPEC.md §2 had it in "en cours"; it only concerns NA tickets)
+  if (/nok|suspendu|gel[ée]e|traitement pbc/i.test(statut)) return 'litige';
   if (/^(clos|termin|annul|intervention termin)/i.test(statut.trim())) return 'clos';
   return 'en cours';
 }

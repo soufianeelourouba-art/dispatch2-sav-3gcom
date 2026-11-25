@@ -10,6 +10,7 @@ import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
 import { sectorColor } from '../../domain/connect/colors';
 import { ageHours } from '../../domain/connect/pilotage';
 import { NaTicketDrawer } from './NaTicketDrawer';
+import { EligibilityPanel } from '../connect/EligibilityPanel';
 import { LITIGE_CHIP, STAGE_CHIP } from './naStyles';
 import { AlertTriangle, ChevronDown, ChevronRight, Download, Phone, RefreshCw, Search, X } from 'lucide-react';
 import { NetworkCompare, OrienteursActivity, TeamsActivity } from './NaActivity';
@@ -63,6 +64,8 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
   const [limit, setLimit] = useState(100);
   useEffect(() => setLimit(100), [filter]);
   const [exportRange, setExportRange] = useState<{ from: string; to: string } | null>(null);
+  // Eligibility of addresses (KMZ coverage): NA only
+  const [page, setPage] = useState<'dashboard' | 'eligibility'>('dashboard');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -142,6 +145,11 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
           {data?.scope && <span className="ml-1">· Vos secteurs : <b className="text-slate-800">{data.scope.join(', ') || 'aucun'}</b></span>}
         </div>
         <div className="flex items-center gap-2">
+          <div className="flex gap-1 p-1 bg-white rounded-xl border border-slate-200">
+            {([['dashboard', 'Tableau de bord'], ['eligibility', 'Éligibilité']] as const).map(([id, label]) => (
+              <button key={id} onClick={() => setPage(id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${page === id ? 'bg-brand-navy-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{label}</button>
+            ))}
+          </div>
           <button onClick={() => { const d = new Date().toISOString().slice(0, 10); setExportRange({ from: `${d.slice(0, 8)}01`, to: d }); }}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold flex items-center gap-1.5"><Download className="w-4 h-4" /> Export NF (réception)</button>
           <button onClick={() => void load()} className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-900" title="Actualiser">
@@ -150,6 +158,8 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
         </div>
       </div>
 
+      {page === 'eligibility' && <EligibilityPanel isManager={!!data?.isManager} />}
+      {page === 'dashboard' && <>
       {error && (
         <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3 py-2 text-xs">
           <AlertTriangle className="w-4 h-4 shrink-0" /><span className="flex-1">{error}</span>
@@ -309,6 +319,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
         <NaTicketDrawer row={current} technicians={data.technicians} readOnly={readOnly} onClose={() => setOpen(null)}
           onSaved={async () => { await load(); }} />
       )}
+      </>}
     </div>
   );
 };

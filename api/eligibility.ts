@@ -17,7 +17,7 @@ import { analyzeLayer } from '../src/domain/geo/analyze.js';
 import { addDerivedAttributes, dcKey, matchesFilter, suggestMapping } from '../src/domain/geo/layers.js';
 import { evaluate } from '../src/domain/geo/eligibility.js';
 import type { CheckResult, EligibilityFilter, FieldMapping, GeoQuality, LayerMeta } from '../src/domain/geo/types.js';
-import type { User } from '../src/types/index.js';
+import { canSee, type User } from '../src/types/index.js';
 
 export const maxDuration = 60;
 const MAX_KMZ_BYTES = 3_000_000;
@@ -146,7 +146,8 @@ async function check(body: any): Promise<{ result: CheckResult | null; query: st
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    await requireStaff(request);
+    const user = await requireStaff(request);
+    if (!canSee(user, 'NA')) throw new HttpError(403, 'L’éligibilité est réservée à l’activité NA.');
     const layers = (await listLayerMetas()).sort((a, b) => b.importedAt.localeCompare(a.importedAt));
     return json({ layers, geocoder: geocoderName() });
   } catch (err) {
@@ -157,6 +158,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const user = await requireStaff(request);
+    if (!canSee(user, 'NA')) throw new HttpError(403, 'L’éligibilité est réservée à l’activité NA.');
     const body = await request.json().catch(() => ({}));
     switch (body.action) {
       case 'LAYER_IMPORT': return json(await layerImport(user, body));

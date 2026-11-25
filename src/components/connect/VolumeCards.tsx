@@ -78,7 +78,7 @@ export const VolumeCards: React.FC<{
               </tr>
             </thead>
             <tbody>
-              {(['SAV', 'Production'] as const).map(act => {
+              {(['SAV'] as const).map(act => {
                 const all = g.tickets.filter(t => t.activite === act);
                 const line = (label: React.ReactNode, reseau: ReseauFiltre, list: ConnectRow[], main: boolean) => {
                   const enCours = list.filter(t => t.etat === 'en cours').length;
@@ -97,10 +97,10 @@ export const VolumeCards: React.FC<{
                 const orange = deg.filter(t => t.reseau === 'Orange' && t.etat === 'en cours').length;
                 return (
                   <React.Fragment key={act}>
-                    {line(act === 'SAV' ? 'SAV' : 'NA', '', all, true)}
+                    {line('SAV', '', all, true)}
                     {line('dont IAM', 'IAM', all.filter(isIam), false)}
                     {line(
-                      <span>dont Dégroupage{act === 'Production' && <span className="block text-[10px] text-slate-400">instance : Inwi {fmt(inwi)} · Orange {fmt(orange)}</span>}</span>,
+                      'dont Dégroupage',
                       'Dégroupage', deg, false,
                     )}
                   </React.Fragment>
