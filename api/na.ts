@@ -18,7 +18,7 @@ import {
 } from '../src/domain/na/naFollowUp.js';
 import type { NaDashboard, NaRow, NaTechnician } from '../src/domain/na/payload.js';
 import { orienteurActivity, teamActivity } from '../src/domain/na/activity.js';
-import type { NaCompetence, Sector, Technician, User } from '../src/types/index.js';
+import { canSee, type NaCompetence, type Sector, type Technician, type User } from '../src/types/index.js';
 
 const col = () => adminDb().collection('naFollowUps');
 // Ticket numbers become document ids: keep them safe
@@ -236,9 +236,16 @@ async function exportSheet(user: User, body: any) {
   return { sheet: receptionSheet(items), count: items.length };
 }
 
+/** The NA follow-up is reserved to the accounts that follow the NA activity. */
+async function requireNa(request: Request) {
+  const user = await requireStaff(request);
+  if (!canSee(user, 'NA')) throw new HttpError(403, 'Votre compte ne suit pas l’activité NA.');
+  return user;
+}
+
 export async function GET(request: Request): Promise<Response> {
   try {
-    return json(await dashboard(await requireStaff(request)));
+    return json(await dashboard(await requireNa(request)));
   } catch (err) {
     return handleError(err);
   }
@@ -246,7 +253,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const user = await requireStaff(request);
+    const user = await requireNa(request);
     return json(await post(user, await request.json().catch(() => ({}))));
   } catch (err) {
     return handleError(err);

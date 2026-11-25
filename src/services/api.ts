@@ -35,7 +35,7 @@ export function setupTelegramBot() {
 }
 
 // Staff accounts (manager only): sign-in account + profile, created or removed together
-export function createStaffAccount(data: { name: string; email: string; password: string; role: User['role']; sectorIds: string[] }) {
+export function createStaffAccount(data: { name: string; email: string; password: string; role: User['role']; sectorIds: string[]; activites?: ('SAV' | 'NA')[]; phone?: string }) {
   return authedPost<{ user: User }>('/api/accounts', { action: 'CREATE', ...data });
 }
 

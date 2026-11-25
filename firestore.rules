@@ -24,6 +24,10 @@ service cloud.firestore {
     function isDispatcher() {
       return hasProfile() && profile().role == 'DISPATCHER';
     }
+    // Orienteur following the SAV activity (accounts created before the field: SAV and NA)
+    function followsSav() {
+      return profile().get('activites', ['SAV', 'NA']).hasAny(['SAV']);
+    }
     function mySectors() {
       return profile().get('sectorIds', []);
     }
@@ -88,13 +92,13 @@ service cloud.firestore {
     // can be imported by anyone but is only visible to managers until its zone is mapped.
     match /tickets/{id} {
       allow read: if isManager()
-        || (isDispatcher() && inMySectors(resource.data.get('sectorId', null)));
+        || (isDispatcher() && followsSav() && inMySectors(resource.data.get('sectorId', null)));
       allow create: if isManager()
-        || (isDispatcher()
+        || (isDispatcher() && followsSav()
             && (request.resource.data.get('sectorId', null) == null
                 || inMySectors(request.resource.data.sectorId)));
       allow update: if isManager()
-        || (isDispatcher()
+        || (isDispatcher() && followsSav()
             && inMySectors(resource.data.get('sectorId', null))
             && inMySectors(request.resource.data.get('sectorId', null)));
       allow delete: if isManager();
@@ -110,14 +114,14 @@ service cloud.firestore {
     // --- Ticket events: append-only audit trail
     match /events/{id} {
       allow read: if isManager()
-        || (isDispatcher() && inMySectors(resource.data.get('sectorId', null)));
+        || (isDispatcher() && followsSav() && inMySectors(resource.data.get('sectorId', null)));
       allow create: if isManager()
-        || (isDispatcher()
+        || (isDispatcher() && followsSav()
             && (request.resource.data.get('sectorId', null) == null
                 || inMySectors(request.resource.data.sectorId)));
       // Only technician merges may rewrite who performed an event; content stays immutable.
       allow update: if isManager()
-        || (isDispatcher()
+        || (isDispatcher() && followsSav()
             && inMySectors(resource.data.get('sectorId', null))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['technicianId', 'technicianName']));
       allow delete: if isManager();

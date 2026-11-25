@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SumCheckResult, User } from '../../types';
+import { SumCheckResult, User, canSee } from '../../types';
 import { store } from '../../services/storage';
 import {
   AlertTriangle, CheckCircle2, FileSpreadsheet, LayoutDashboard, LogOut, Menu, Network,
@@ -20,16 +20,19 @@ export interface NavItem {
 export function navItems(user: User, sumCheck: SumCheckResult): NavItem[] {
   const b = sumCheck.breakdown;
   if (user.role === 'DISPATCHER') {
-    return [
-      { id: 'dispatch', label: 'Dispatch du jour', icon: Send, group: 'Opérations', badge: b.toAssign + b.zoneToMap, badgeTone: 'orange', primary: true },
-      { id: 'suivi', label: 'Suivi direct', icon: Radio, group: 'Opérations', badge: b.litige, badgeTone: 'rose', primary: true },
-      { id: 'files', label: 'Files spéciales', icon: Layers, group: 'Opérations', primary: true },
-      { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Opérations' },
-      { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Opérations', primary: true },
-      { id: 'import', label: 'Importer Excel', icon: FileSpreadsheet, group: 'Données' },
-      { id: 'techniciens', label: 'Mes techniciens', icon: Users, group: 'Équipe' },
-      { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Équipe', primary: true },
+    // An orienteur only sees the screens of his activities (SAV, NA or both)
+    const sav = canSee(user, 'SAV'), na = canSee(user, 'NA');
+    const items: (NavItem & { show: boolean })[] = [
+      { id: 'dispatch', label: 'Dispatch du jour', icon: Send, group: 'Opérations', badge: b.toAssign + b.zoneToMap, badgeTone: 'orange', primary: true, show: sav },
+      { id: 'suivi', label: 'Suivi direct', icon: Radio, group: 'Opérations', badge: b.litige, badgeTone: 'rose', primary: true, show: sav },
+      { id: 'files', label: 'Files spéciales', icon: Layers, group: 'Opérations', primary: true, show: sav },
+      { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Opérations', show: sav },
+      { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Opérations', primary: true, show: na },
+      { id: 'import', label: 'Importer Excel', icon: FileSpreadsheet, group: 'Données', show: sav },
+      { id: 'techniciens', label: sav && !na ? 'Mes techniciens' : na && !sav ? 'Mes équipes NA' : 'Mes techniciens et équipes', icon: Users, group: 'Équipe', show: true },
+      { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Équipe', primary: true, show: sav },
     ];
+    return items.filter(i => i.show).map(({ show, ...i }) => i);
   }
   return [
     { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Pilotage', primary: true },

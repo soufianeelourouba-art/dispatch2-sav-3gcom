@@ -26,7 +26,15 @@ export interface User {
   activeSectorId?: string; // Secteur actuellement sélectionné dans l'interface
   email?: string;
   createdAt?: string;
+  /** Orienteur: activities he follows (SAV, NA or both). Absent = both (accounts created before). */
+  activites?: ('SAV' | 'NA')[];
+  phone?: string;
 }
+
+/** Activities a staff member can see: the manager sees everything. */
+export const userActivites = (u: Pick<User, 'role' | 'activites'> | null | undefined): ('SAV' | 'NA')[] =>
+  !u || u.role === 'MANAGER' || !u.activites?.length ? ['SAV', 'NA'] : u.activites;
+export const canSee = (u: Pick<User, 'role' | 'activites'> | null | undefined, a: 'SAV' | 'NA') => userActivites(u).includes(a);
 
 // 3. Secteur Géographique (Appartient à une DC)
 export interface Sector {

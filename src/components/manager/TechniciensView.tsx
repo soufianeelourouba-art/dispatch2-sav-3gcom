@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Technician, TechnicalZone, Sector, User, DC, NA_COMPETENCE_LABELS, techActivite, type NaCompetence, type TechActivite } from '../../types';
+import { Technician, TechnicalZone, Sector, User, DC, NA_COMPETENCE_LABELS, techActivite, userActivites, type NaCompetence, type TechActivite } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime } from '../../domain/format';
 import { 
@@ -63,7 +63,9 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
   const [pickedNewSectorId, setNewSectorId] = useState<string>('');
   const newSectorId = allowedSectors.some(s => s.id === pickedNewSectorId) ? pickedNewSectorId : allowedSectors[0]?.id || '';
   const [newSelectedZones, setNewSelectedZones] = useState<string[]>([]);
-  const [newActivite, setNewActivite] = useState<TechActivite>('SAV');
+  // An orienteur only sees and creates technicians of his activities
+  const allowedActivites = userActivites(currentUser) as TechActivite[];
+  const [newActivite, setNewActivite] = useState<TechActivite>(allowedActivites[0]);
   const [newCompetences, setNewCompetences] = useState<NaCompetence[]>(['cablage', 'realisable']);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -81,7 +83,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
   const [editCompetences, setEditCompetences] = useState<NaCompetence[]>([]);
 
   // Technicians according to user permission (Intra-Secteur for Orienteur vs National for Manager)
-  const allScopedTechnicians = store.getTechnicians(currentUser);
+  const allScopedTechnicians = store.getTechnicians(currentUser).filter(t => allowedActivites.includes(techActivite(t)));
 
   // Filtered Technicians
   const filteredTechs = useMemo(() => {
@@ -600,7 +602,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
               />
             </div>
 
-            <ActivityFields activite={newActivite} onActivite={setNewActivite} competences={newCompetences} onCompetences={setNewCompetences} />
+            <ActivityFields allowed={allowedActivites} activite={newActivite} onActivite={setNewActivite} competences={newCompetences} onCompetences={setNewCompetences} />
 
             <div>
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">
@@ -788,7 +790,7 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                   />
                 </div>
 
-                <ActivityFields activite={editActivite} onActivite={setEditActivite} competences={editCompetences} onCompetences={setEditCompetences} />
+                <ActivityFields allowed={allowedActivites} activite={editActivite} onActivite={setEditActivite} competences={editCompetences} onCompetences={setEditCompetences} />
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 block mb-1 flex items-center justify-between">
@@ -912,12 +914,12 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
 };
 
 /** Activity of the technician: SAV (Telegram flow) or NA (new connections), and the NA competences. */
-const ActivityFields: React.FC<{ activite: TechActivite; onActivite: (a: TechActivite) => void; competences: NaCompetence[]; onCompetences: (c: NaCompetence[]) => void }> =
-  ({ activite, onActivite, competences, onCompetences }) => (
+const ActivityFields: React.FC<{ allowed: TechActivite[]; activite: TechActivite; onActivite: (a: TechActivite) => void; competences: NaCompetence[]; onCompetences: (c: NaCompetence[]) => void }> =
+  ({ allowed, activite, onActivite, competences, onCompetences }) => (
     <div className="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
       <div className="text-[11px] font-semibold text-slate-700">Activité *</div>
       <div className="flex gap-2">
-        {(['SAV', 'NA'] as TechActivite[]).map(a => (
+        {allowed.map(a => (
           <button key={a} type="button" onClick={() => onActivite(a)}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${activite === a ? 'bg-brand-navy-900 text-white border-brand-navy-900' : 'bg-white border-slate-300 text-slate-700'}`}>
             {a === 'SAV' ? 'SAV (dérangements, Telegram)' : 'NA (nouveaux raccordements)'}

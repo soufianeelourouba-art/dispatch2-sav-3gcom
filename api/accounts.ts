@@ -1,5 +1,5 @@
 // POST /api/accounts — staff accounts managed by the manager.
-//   { action: 'CREATE', name, email, password, role, sectorIds }
+//   { action: 'CREATE', name, email, password, role, sectorIds, activites?, phone? }
 //   { action: 'DELETE', userId }
 // Creation and deletion cover both the sign-in account (Firebase Auth) and the profile
 // (users/{uid}: role + sectors). An e-mail whose access was removed earlier (sign-in account
@@ -16,10 +16,13 @@ async function createAccount(body: Record<string, unknown>): Promise<User> {
   const password = typeof body.password === 'string' ? body.password : '';
   const role = body.role === 'MANAGER' || body.role === 'DISPATCHER' ? body.role : null;
   const sectorIds = Array.isArray(body.sectorIds) ? body.sectorIds.filter((s): s is string => typeof s === 'string') : [];
+  const activites = (Array.isArray(body.activites) ? body.activites : ['SAV', 'NA']).filter((a): a is 'SAV' | 'NA' => a === 'SAV' || a === 'NA');
+  const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
   if (!name) throw new HttpError(400, 'Indiquez le nom.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
   if (password.length < 6) throw new HttpError(400, 'Mot de passe trop faible (6 caractères minimum).');
   if (!role) throw new HttpError(400, 'Rôle invalide.');
+  if (role === 'DISPATCHER' && !activites.length) throw new HttpError(400, 'Choisissez au moins une activité (SAV et / ou NA).');
 
   const auth = adminAuth();
   const db = adminDb();
@@ -47,6 +50,8 @@ async function createAccount(body: Record<string, unknown>): Promise<User> {
     role,
     ...(ids[0] ? { sectorId: ids[0] } : {}),
     sectorIds: ids,
+    ...(role === 'DISPATCHER' ? { activites } : {}),
+    ...(phone ? { phone } : {}),
     createdAt: new Date().toISOString(),
   };
   await db.collection('users').doc(uid).set(user);

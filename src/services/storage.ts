@@ -14,6 +14,8 @@ import {
   LITIGE_REASONS,
   ManualTicketNature,
   MANUAL_TICKET_NATURES,
+  canSee,
+  userActivites,
 } from '../types';
 import { db, auth } from './firebase';
 import { computeTicketSLA, reduceTicketStatus, applyEventToTicket, computeSumCheck } from '../domain/tickets';
@@ -192,7 +194,7 @@ class AppStateStore {
 
   private startDataSync(profile: User) {
     const allowed = profile.role === 'MANAGER' ? [] : (profile.sectorIds || []);
-    const key = `${profile.id}|${profile.role}|${[...allowed].sort().join(',')}`;
+    const key = `${profile.id}|${profile.role}|${[...allowed].sort().join(',')}|${userActivites(profile).join(',')}`;
     if (key === this.scopeKey) return;
     this.stopDataSync();
     this.scopeKey = key;
@@ -226,6 +228,7 @@ class AppStateStore {
       items => (this.technicians = items),
       'techniciens'
     );
+    if (!canSee(profile, 'SAV')) return; // NA only: no SAV tickets nor events
     this.listenChunked<Ticket>(
       sectorChunks.map(ids => query(collection(db, 'tickets'), where('sectorId', 'in', ids))),
       items => (this.tickets = withSla(items)),
@@ -382,7 +385,7 @@ class AppStateStore {
   // Creates the sign-in account and its profile (role + sectors) on the server (api/accounts.ts).
   // An e-mail whose access was removed earlier is reused.
   public async addUser(
-    userData: { name: string; email: string; password: string; role: User['role']; sectorIds?: string[] }
+    userData: { name: string; email: string; password: string; role: User['role']; sectorIds?: string[]; activites?: ('SAV' | 'NA')[]; phone?: string }
   ): Promise<User> {
     const { user } = await createStaffAccount({
       name: userData.name,
@@ -390,6 +393,8 @@ class AppStateStore {
       password: userData.password,
       role: userData.role,
       sectorIds: userData.role === 'DISPATCHER' ? (userData.sectorIds || []) : [],
+      activites: userData.activites,
+      phone: userData.phone,
     });
     return user;
   }

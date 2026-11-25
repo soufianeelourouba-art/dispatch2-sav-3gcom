@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, Ticket } from './types';
 import { store, AuthStatus } from './services/storage';
+import { canSee } from './types';
 import { AppShell } from './components/layout/AppShell';
 import { DispatchView } from './components/orienteur/DispatchView';
 import { LiveMonitoringView } from './components/orienteur/LiveMonitoringView';
@@ -32,7 +33,7 @@ export default function App() {
       setCurrentUser(prev => {
         // Land on the role's home tab right after signing in
         if (next && (!prev || prev.role !== next.role)) {
-          setActiveTab(next.role === 'DISPATCHER' ? 'dispatch' : 'connect');
+          setActiveTab(next.role === 'DISPATCHER' ? (canSee(next, 'SAV') ? 'dispatch' : 'na') : 'connect');
         }
         return next;
       });
@@ -77,6 +78,10 @@ export default function App() {
     return <LoginView noProfile={authStatus === 'NO_PROFILE'} noConnection={authStatus === 'NO_CONNECTION'} connectionError={store.getConnectionError()} />;
   }
 
+  // An orienteur only reaches the screens of his activities (SAV, NA or both)
+  const tabAllowed = (t: string) => currentUser.role !== 'DISPATCHER' || (t === 'na' ? canSee(currentUser, 'NA') : t === 'techniciens' ? true : canSee(currentUser, 'SAV'));
+  const tab = tabAllowed(activeTab) ? activeTab : canSee(currentUser, 'SAV') ? 'dispatch' : 'na';
+
   // Calculate sum check for the active scope
   // Orienteurs work on the day's set; the manager keeps the overall figures
   const sumCheck = store.computeSumCheck(currentUser, currentUser.role === 'DISPATCHER');
@@ -85,8 +90,8 @@ export default function App() {
     <AppShell
       currentUser={currentUser}
       sumCheck={sumCheck}
-      activeTab={activeTab}
-      onTabChange={tab => setActiveTab(tab)}
+      activeTab={tab}
+      onTabChange={t => setActiveTab(t)}
       onLogout={handleLogout}
     >
 
@@ -94,7 +99,7 @@ export default function App() {
         {/* Orienteur Scoped Views */}
         {currentUser.role === 'DISPATCHER' && (
           <>
-            {activeTab === 'dispatch' && (
+            {tab === 'dispatch' && (
               <DispatchView
                 currentUser={currentUser}
                 onOpenTicketHistory={t => setInspectedTicket(t)}
@@ -103,7 +108,7 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'suivi' && (
+            {tab === 'suivi' && (
               <LiveMonitoringView
                 currentUser={currentUser}
                 onOpenTicketHistory={t => setInspectedTicket(t)}
@@ -111,28 +116,28 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'import' && (
+            {tab === 'import' && (
               <ImportExcelView
                 currentUser={currentUser}
                 onImportCompleted={() => setActiveTab('dispatch')}
               />
             )}
 
-            {activeTab === 'techniciens' && (
+            {tab === 'techniciens' && (
               <TechniciensView currentUser={currentUser} />
             )}
 
-            {activeTab === 'connect' && (
+            {tab === 'connect' && (
               <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
-            {activeTab === 'na' && <NaView currentUser={currentUser} />}
+            {tab === 'na' && <NaView currentUser={currentUser} />}
 
-            {activeTab === 'prestations' && (
+            {tab === 'prestations' && (
               <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
-            {activeTab === 'files' && (
+            {tab === 'files' && (
               <SpecialQueuesView
                 currentUser={currentUser}
                 onOpenTicketHistory={t => setInspectedTicket(t)}
@@ -144,29 +149,29 @@ export default function App() {
         {/* Manager Consolidated Views */}
         {currentUser.role === 'MANAGER' && (
           <>
-            {activeTab === 'manager-dashboard' && (
+            {tab === 'manager-dashboard' && (
               <ManagerDashboardView onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
-            {activeTab === 'connect' && (
+            {tab === 'connect' && (
               <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
-            {activeTab === 'na' && <NaView currentUser={currentUser} />}
+            {tab === 'na' && <NaView currentUser={currentUser} />}
 
-            {activeTab === 'prestations' && (
+            {tab === 'prestations' && (
               <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
-            {activeTab === 'referentiel' && (
+            {tab === 'referentiel' && (
               <ReferentielView />
             )}
 
-            {activeTab === 'techniciens' && (
+            {tab === 'techniciens' && (
               <TechniciensView currentUser={currentUser} />
             )}
 
-            {activeTab === 'import' && (
+            {tab === 'import' && (
               <ImportExcelView
                 currentUser={currentUser}
                 onImportCompleted={() => setActiveTab('manager-dashboard')}

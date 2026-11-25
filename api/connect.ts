@@ -21,7 +21,7 @@ import { reconcile } from '../src/domain/connect/reconcile.js';
 import { DC_SECTORS, fold } from '../src/domain/connect/sectorRules.js';
 import type { ConnectDashboard, ConnectRow, GapRow } from '../src/domain/connect/payload.js';
 import { addressHash, loadPositions } from './_lib/positions.js';
-import type { Sector, Technician, Ticket, User } from '../src/types/index.js';
+import { canSee, type Sector, type Technician, type Ticket, type User } from '../src/types/index.js';
 
 const KEEP_IMPORTS = 3;
 
@@ -76,7 +76,7 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
 
   // Open tickets only (closed ones are not shown on the screen); orienteurs: their sectors (true sector after corrections)
   const rows: ConnectRow[] = tickets
-    .filter(t => t.etat !== 'clos' && visible(scope, t.secteur))
+    .filter(t => t.etat !== 'clos' && visible(scope, t.secteur) && (t.activite === 'SAV' || canSee(user, 'NA')))
     .map(({ raw, ...t }) => {
       const d = dispatchByRef.get(t.ref.trim());
       return {
@@ -270,6 +270,7 @@ async function exportRows(user: User, body: any) {
 export async function GET(request: Request): Promise<Response> {
   try {
     const user = await requireStaff(request);
+    if (!canSee(user, 'SAV')) throw new HttpError(403, 'Votre compte ne suit pas l’activité SAV.');
     return json(await dashboard(user));
   } catch (err) {
     return handleError(err);
@@ -279,6 +280,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const user = await requireStaff(request);
+    if (!canSee(user, 'SAV')) throw new HttpError(403, 'Votre compte ne suit pas l’activité SAV.');
     const body = await request.json().catch(() => ({}));
     switch (body.action) {
       case 'IMPORT_START': return json(await importStart(user, body));

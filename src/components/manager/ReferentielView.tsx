@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DC, Sector, TechnicalZone, ZoneAlias, User, Technician } from '../../types';
+import { DC, Sector, TechnicalZone, ZoneAlias, User, Technician, userActivites } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime } from '../../domain/format';
 import { 
@@ -108,6 +108,10 @@ export const ReferentielView: React.FC = () => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [editUserName, setEditUserName] = useState('');
   const [editUserSelectedSectorIds, setEditUserSelectedSectorIds] = useState<string[]>([]);
+  // Activities of an orienteur: SAV, NA or both
+  const [newUserActivites, setNewUserActivites] = useState<('SAV' | 'NA')[]>(['SAV', 'NA']);
+  const [newUserPhone, setNewUserPhone] = useState('');
+  const [editUserActivites, setEditUserActivites] = useState<('SAV' | 'NA')[]>(['SAV', 'NA']);
 
   // Alias Form
   const [newAliasRaw, setNewAliasRaw] = useState('');
@@ -323,6 +327,10 @@ export const ReferentielView: React.FC = () => {
     e.preventDefault();
     setUserFormError(null);
     if (!newUserName.trim() || !newUserEmail.trim()) return;
+    if (newUserRole === 'DISPATCHER' && !newUserActivites.length) {
+      setUserFormError('Choisissez au moins une activité (SAV et / ou NA).');
+      return;
+    }
     if (newUserPassword.length < 8) {
       setUserFormError('Le mot de passe provisoire doit contenir au moins 8 caractères.');
       return;
@@ -336,8 +344,11 @@ export const ReferentielView: React.FC = () => {
         password: newUserPassword,
         role: newUserRole,
         sectorIds: newUserSelectedSectorIds,
+        activites: newUserActivites,
+        phone: newUserPhone,
       });
       setNewUserName('');
+      setNewUserPhone('');
       setNewUserPassword('');
       setNewUserEmail('');
       setNewUserSelectedSectorIds([]);
@@ -358,6 +369,7 @@ export const ReferentielView: React.FC = () => {
   const handleOpenEditUser = (user: User) => {
     setEditingUser(user);
     setEditUserName(user.name);
+    setEditUserActivites(userActivites(user));
     setEditUserSelectedSectorIds(
       user.sectorIds && user.sectorIds.length > 0
         ? [...user.sectorIds]
@@ -368,8 +380,13 @@ export const ReferentielView: React.FC = () => {
   const handleSaveEditUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
+    if (editingUser.role === 'DISPATCHER' && !editUserActivites.length) {
+      alert('Choisissez au moins une activité (SAV et / ou NA).');
+      return;
+    }
 
     store.updateUser(editingUser.id, {
+      ...(editingUser.role === 'DISPATCHER' ? { activites: editUserActivites } : {}),
       name: editUserName.trim(),
       sectorId: editUserSelectedSectorIds[0] || undefined,
       sectorIds: editingUser.role === 'DISPATCHER' ? editUserSelectedSectorIds : [],
@@ -1148,11 +1165,20 @@ export const ReferentielView: React.FC = () => {
                   onChange={e => setNewUserRole(e.target.value as any)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 font-semibold"
                 >
-                  <option value="DISPATCHER">Orienteur SAV (Dispatch)</option>
+                  <option value="DISPATCHER">Orienteur</option>
                   <option value="MANAGER">Manager National (Supervision SAV)</option>
                 </select>
               </div>
             </div>
+
+            {newUserRole === 'DISPATCHER' && (
+              <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <ActivitesPicker value={newUserActivites} onChange={setNewUserActivites} />
+                <label className="text-[11px] font-semibold text-slate-700 block">Téléphone
+                  <input value={newUserPhone} onChange={e => setNewUserPhone(e.target.value)} className="mt-1 w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 font-mono" placeholder="06…" />
+                </label>
+              </div>
+            )}
 
             {/* Multi-Sector Checkboxes for Orienteur */}
             {newUserRole === 'DISPATCHER' && (
@@ -1225,7 +1251,7 @@ export const ReferentielView: React.FC = () => {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           u.role === 'MANAGER' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
                         }`}>
-                          {u.role === 'MANAGER' ? 'Manager National' : 'Orienteur SAV'}
+                          {u.role === 'MANAGER' ? 'Manager National' : `Orienteur ${userActivites(u).join(' + ')}`}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -1605,6 +1631,8 @@ export const ReferentielView: React.FC = () => {
                 />
               </div>
 
+              {editingUser.role === 'DISPATCHER' && <ActivitesPicker value={editUserActivites} onChange={setEditUserActivites} />}
+
               {editingUser.role === 'DISPATCHER' && (
                 <div className="pt-2 border-t border-slate-100">
                   <label className="text-xs font-bold text-slate-800 block mb-1">
@@ -1641,3 +1669,18 @@ export const ReferentielView: React.FC = () => {
     </div>
   );
 };
+
+/** SAV, NA or both: what the orienteur sees (menus, dashboards, data). */
+const ActivitesPicker: React.FC<{ value: ('SAV' | 'NA')[]; onChange: (v: ('SAV' | 'NA')[]) => void }> = ({ value, onChange }) => (
+  <div>
+    <div className="text-[11px] font-semibold text-slate-700 mb-1">Activités suivies *</div>
+    <div className="flex gap-2">
+      {(['SAV', 'NA'] as const).map(a => (
+        <label key={a} className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${value.includes(a) ? 'border-brand-navy-900 bg-brand-navy-900 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>
+          <input type="checkbox" className="hidden" checked={value.includes(a)} onChange={e => onChange(e.target.checked ? [...value, a] : value.filter(x => x !== a))} />
+          {a === 'SAV' ? 'SAV (dérangements)' : 'NA (nouveaux raccordements)'}
+        </label>
+      ))}
+    </div>
+  </div>
+);
