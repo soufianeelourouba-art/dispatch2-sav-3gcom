@@ -1,0 +1,12 @@
+const XLSX = require('xlsx');
+const f = require('fs').readdirSync('.').filter(f => /^suivi-ftth-connect.*\.xlsx$/.test(f)).sort().pop();
+const wb = XLSX.readFile(f);
+const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false }).filter(r => /Raccordement/.test(r['Type']));
+const dist = (k, filter = () => true) => { const m = {}; for (const r of rows.filter(filter)) m[r[k]] = (m[r[k]] || 0) + 1; return JSON.stringify(Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 25)); };
+console.log('NA', rows.length);
+for (const k of ['Statut', 'Étape en cours', 'En attente chez', '% Avancement', "État de l'intervention", 'Point bloquant (statut)', 'Point bloquant (en attente chez)', 'Remontée OC']) console.log(k, dist(k));
+const lit = r => /NOK|Suspendu|Gel/i.test(r['Statut']);
+console.log('\nLITIGES : Motif OC', dist('Motif OC', lit));
+console.log('LITIGES : Débrief', dist('Débrief intervention', lit));
+console.log('LITIGES : point bloquant', dist('Point bloquant (statut)', lit));
+console.log('LITIGES : étape', dist('Étape en cours', lit));

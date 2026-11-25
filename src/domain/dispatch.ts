@@ -1,5 +1,6 @@
 // Pure dispatch rules: which technician should receive each ticket.
 import type { DispatchProposal, Technician, Ticket } from '../types';
+import { isSavTechnician } from '../types';
 import { splitterKey } from './splitter.js';
 
 export interface DispatchSimulationResult {
@@ -37,7 +38,7 @@ export function computeDispatchProposals(
   sectorId?: string
 ): DispatchSimulationResult {
   const sectorTechs = technicians.filter(
-    t => t.isActive && (!sectorId || t.sectorId === sectorId || (t.sectorIds || []).includes(sectorId))
+    t => t.isActive && isSavTechnician(t) && (!sectorId || t.sectorId === sectorId || (t.sectorIds || []).includes(sectorId))
   );
 
   // Workload map

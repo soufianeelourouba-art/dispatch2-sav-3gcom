@@ -107,3 +107,11 @@ export function eligibilityPost<T>(body: Record<string, unknown>) {
 export function checkEligibility(input: { address: string } | { lat: number; lng: number }) {
   return authedPost<EligibilityCheck>('/api/eligibility', { action: 'CHECK', ...input });
 }
+
+// ---------------------------------------------------------------- Suivi NA
+export function naDashboard() {
+  return authedGet<import('../domain/na/payload').NaDashboard>('/api/na');
+}
+export function naPost<T = import('../domain/na/naFollowUp').NaFollowUp>(body: Record<string, unknown>) {
+  return authedPost<T>('/api/na', body);
+}

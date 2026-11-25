@@ -15,6 +15,7 @@ import { LoginView } from './components/auth/LoginView';
 import { TechnicianMobilePortal } from './components/technician/TechnicianMobilePortal';
 import { PrestationsView } from './components/prestations/PrestationsView';
 import { ConnectView } from './components/connect/ConnectView';
+import { NaView } from './components/na/NaView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(store.getCurrentUser());
@@ -125,6 +126,8 @@ export default function App() {
               <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
 
+            {activeTab === 'na' && <NaView currentUser={currentUser} />}
+
             {activeTab === 'prestations' && (
               <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
@@ -148,6 +151,8 @@ export default function App() {
             {activeTab === 'connect' && (
               <ConnectView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
             )}
+
+            {activeTab === 'na' && <NaView currentUser={currentUser} />}
 
             {activeTab === 'prestations' && (
               <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />

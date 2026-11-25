@@ -40,6 +40,12 @@ export interface ConnectTicket {
   avancement: string;
   technicien: string;
   operateur: string;
+  /** IAM technician's debrief (litige reason, e.g. "PCO Saturé") */
+  debrief: string;
+  /** Reason of the OC escalation (e.g. "Client refuse installation") */
+  motifOC: string;
+  sro: string;
+  pco: string;
   /** IAM or unbundling operator (see operateurOf) */
   reseau: Operateur;
   adresse: string;
@@ -115,6 +121,10 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       avancement: String(r['% Avancement'] ?? ''),
       technicien: String(r['Technicien'] ?? ''),
       operateur: String(r['Opérateur'] ?? ''),
+      debrief: String(r['Débrief intervention'] ?? '').trim(),
+      motifOC: String(r['Motif OC'] ?? '').trim(),
+      sro: String(r['SRO'] ?? '').trim(),
+      pco: String(r['PCO'] ?? '').trim(),
       reseau: operateurOf(r['Type'], r['Opérateur']),
       adresse: String(r['Adresse'] ?? ''),
       dc: String(r['Direction Commerciale'] ?? '').trim(),

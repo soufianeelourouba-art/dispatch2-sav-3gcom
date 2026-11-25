@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Ticket } from '../../types';
+import { Ticket, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime, formatRdvDate } from '../../domain/format';
 import { 
@@ -73,7 +73,7 @@ export const LitigeResolutionModal: React.FC<LitigeResolutionModalProps> = ({
 
   // Other technicians of the ticket's sector, those covering its zone first
   const candidates = store.getTechnicians()
-    .filter(t => t.isActive && t.id !== ticket.currentAssignedTechId
+    .filter(t => t.isActive && isSavTechnician(t) && t.id !== ticket.currentAssignedTechId
       && (t.sectorId === ticket.sectorId || (t.sectorIds || []).includes(ticket.sectorId || '')))
     .sort((a, b) =>
       Number(b.zoneIds.includes(ticket.technicalZoneId || '')) - Number(a.zoneIds.includes(ticket.technicalZoneId || ''))

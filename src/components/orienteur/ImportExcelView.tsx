@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { User, ImportReport } from '../../types';
+import { User, ImportReport, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime } from '../../domain/format';
 import { IMPORT_OUTCOME_LABELS, type ImportOutcome } from '../../domain/importRules';
@@ -61,7 +61,7 @@ export const ImportExcelView: React.FC<ImportExcelViewProps> = ({
 
   const currentSectorObj = availableSectors.find(s => s.id === selectedSectorId) || availableSectors[0];
   const sectorZones = store.getTechnicalZones(currentUser, selectedSectorId);
-  const sectorTechs = store.getTechnicians(currentUser, selectedSectorId).filter(t => t.isActive);
+  const sectorTechs = store.getTechnicians(currentUser, selectedSectorId).filter(t => t.isActive && isSavTechnician(t));
 
   const handleProcessFileBuffer = async (buffer: ArrayBuffer, name: string) => {
     try {

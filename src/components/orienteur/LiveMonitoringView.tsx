@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Ticket, User } from '../../types';
+import { Ticket, User, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime, formatCasablancaTimeOnly, formatSLADisplay, formatRdvDate } from '../../domain/format';
 import { exportTicketsToExcel } from '../../services/excelExporter';
@@ -35,7 +35,7 @@ export const LiveMonitoringView: React.FC<LiveMonitoringViewProps> = ({ currentU
 
   // Daily working set: received / handled today + everything still to handle (domain/dailyScope.ts)
   const tickets = store.getTickets(currentUser, sectorId).filter(t => isInDailyScope(t));
-  const technicians = store.getTechnicians(currentUser, sectorId).filter(t => t.isActive);
+  const technicians = store.getTechnicians(currentUser, sectorId).filter(t => t.isActive && isSavTechnician(t));
   const open = tickets.filter(t => !t.isClosed);
 
   const sla = {

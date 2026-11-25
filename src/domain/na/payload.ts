@@ -1,0 +1,41 @@
+// Data exchanged between /api/na and the "Suivi NA" screen.
+import type { NaCompetence } from '../../types/index.js';
+import type { Location } from '../connect/sectorRules.js';
+import type { Operateur, Etat } from '../connect/connectTickets.js';
+import type { LitigeState, NaFollowUp } from './naFollowUp.js';
+
+export interface NaRow {
+  ref: string;
+  dateReception: string;
+  statut: string;
+  etat: Etat;
+  etape: string;
+  attenteJours: number | null;
+  reseau: Operateur;
+  operateur: string;
+  adresse: string;
+  dc: string;
+  secteur: string | null;
+  sro: string;
+  pco: string;
+  /** Litige reason given by IAM (debrief, OC reason…) */
+  motif: string;
+  gps: { lat: number; lng: number } | null;
+  loc: Location | null;
+  followUp: NaFollowUp;
+  /** Litige only: where the orienteur's action stands */
+  litigeState: LitigeState | null;
+  /** The ticket left the litige after a request to IAM ("recyclé": back in instance) */
+  recycled: boolean;
+}
+
+export interface NaTechnician { id: string; name: string; sectorId: string; connectName: string | null; competences: NaCompetence[] }
+
+export interface NaDashboard {
+  import: { filename: string; importedAt: string; periodFrom: string | null; periodTo: string | null } | null;
+  rows: NaRow[];
+  technicians: NaTechnician[];
+  sectorContacts: Record<string, string[]>;
+  scope: string[] | null;
+  isManager: boolean;
+}

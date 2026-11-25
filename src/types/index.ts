@@ -80,7 +80,18 @@ export interface Technician {
   isActive: boolean;
   notes?: string;
   createdAt: string;
+  /** Activity: SAV (repairs, Telegram flow — default when absent) or NA (new connections) */
+  activite?: TechActivite;
+  /** NA only: what the team can do (one ticket may need a cabling team and a "réalisable" team) */
+  naCompetences?: NaCompetence[];
 }
+
+export type TechActivite = 'SAV' | 'NA';
+export type NaCompetence = 'cablage' | 'realisable';
+export const NA_COMPETENCE_LABELS: Record<NaCompetence, string> = { cablage: 'Câblage (sortie PCO)', realisable: 'Réalisable (branchement)' };
+/** Technicians created before the NA module are SAV. */
+export const techActivite = (t: Pick<Technician, 'activite'>): TechActivite => t.activite ?? 'SAV';
+export const isSavTechnician = (t: Pick<Technician, 'activite'>) => techActivite(t) === 'SAV';
 
 export type TicketStatus = 
   | 'ZONE_TO_MAP'        // Zone technique inconnue dans le référentiel

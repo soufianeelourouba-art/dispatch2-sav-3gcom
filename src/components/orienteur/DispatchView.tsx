@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Ticket, Technician, User } from '../../types';
+import { Ticket, Technician, User, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime, formatSLADisplay, formatRdvDate } from '../../domain/format';
 import { calculateDispatchProposals } from '../../services/dispatchEngine';
@@ -65,7 +65,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({
   // Daily working set: received / handled today + everything still to handle (domain/dailyScope.ts)
   const allTickets = store.getTickets(currentUser, selectedSectorId);
   const tickets = allTickets.filter(t => isInDailyScope(t));
-  const technicians = store.getTechnicians(currentUser, selectedSectorId).filter(t => t.isActive);
+  const technicians = store.getTechnicians(currentUser, selectedSectorId).filter(t => t.isActive && isSavTechnician(t));
 
   const byTab: Record<Tab, Ticket[]> = {
     TODO: tickets.filter(t => TODO_STATUSES.includes(t.currentStatus)),

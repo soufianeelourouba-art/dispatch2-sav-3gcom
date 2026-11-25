@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ManualTicketNature, MANUAL_TICKET_NATURES, User } from '../../types';
+import { ManualTicketNature, MANUAL_TICKET_NATURES, User, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { Wrench, X } from 'lucide-react';
 
@@ -31,7 +31,7 @@ export const ManualTicketModal: React.FC<ManualTicketModalProps> = ({ isOpen, cu
   const sectorId = sectors.some(s => s.id === pickedSectorId) ? pickedSectorId : sectors[0]?.id || '';
   const zones = store.getTechnicalZones(currentUser, sectorId);
   const zoneId = zones.some(z => z.id === pickedZoneId) ? pickedZoneId : zones[0]?.id || '';
-  const technicians = store.getTechnicians(currentUser, sectorId).filter(t => t.isActive);
+  const technicians = store.getTechnicians(currentUser, sectorId).filter(t => t.isActive && isSavTechnician(t));
   // Technicians covering the zone first
   const sortedTechs = [...technicians].sort((a, b) =>
     Number(b.zoneIds.includes(zoneId)) - Number(a.zoneIds.includes(zoneId)) || a.fullName.localeCompare(b.fullName));

@@ -1,0 +1,13 @@
+const XLSX = require('xlsx');
+const glob = require('fs').readdirSync('.').filter(f => /^suivi-ftth-connect.*\.xlsx$/.test(f)).sort();
+const f = glob[glob.length - 1]; console.log('export', f);
+const rows = XLSX.utils.sheet_to_json(XLSX.readFile(f).Sheets[XLSX.readFile(f).SheetNames[0]], { defval: '', raw: false });
+console.log('colonnes', Object.keys(rows[0]).join(' | '));
+const na = rows.filter(r => !/sav|maintenance/i.test(r['Type']));
+console.log('types', JSON.stringify(rows.reduce((m, r) => (m[r['Type']] = (m[r['Type']] || 0) + 1, m), {})));
+console.log('ex NA', JSON.stringify(na.slice(0, 2)).slice(0, 2500));
+const av = XLSX.utils.sheet_to_json(XLSX.readFile('AVANCEMANT GLOBAL (1).xlsx').Sheets['AVANCEMENT GLOBAL'], { header: 1, defval: '' }).slice(3).map(r => String(r[3]).trim()).filter(Boolean);
+const all = new Set(); for (const r of rows) for (const v of Object.values(r)) all.add(String(v).trim());
+const hit = av.filter(x => all.has(x));
+console.log('N°DEMANDE du fichier avancement retrouvés dans Connect :', hit.length, '/', av.length);
+const col = {}; for (const r of rows) for (const [k, v] of Object.entries(r)) if (av.includes(String(v).trim())) col[k] = (col[k] || 0) + 1; console.log('colonnes correspondantes', JSON.stringify(col));

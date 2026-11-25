@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Technician, TechnicalZone, Sector, User, DC } from '../../types';
+import { Technician, TechnicalZone, Sector, User, DC, NA_COMPETENCE_LABELS, techActivite, type NaCompetence, type TechActivite } from '../../types';
 import { store } from '../../services/storage';
 import { formatCasablancaDateTime } from '../../domain/format';
 import { 
@@ -63,6 +63,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
   const [pickedNewSectorId, setNewSectorId] = useState<string>('');
   const newSectorId = allowedSectors.some(s => s.id === pickedNewSectorId) ? pickedNewSectorId : allowedSectors[0]?.id || '';
   const [newSelectedZones, setNewSelectedZones] = useState<string[]>([]);
+  const [newActivite, setNewActivite] = useState<TechActivite>('SAV');
+  const [newCompetences, setNewCompetences] = useState<NaCompetence[]>(['cablage', 'realisable']);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -75,6 +77,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
   const [editSelectedZones, setEditSelectedZones] = useState<string[]>([]);
   const [editIsActive, setEditIsActive] = useState(true);
   const [editNotes, setEditNotes] = useState('');
+  const [editActivite, setEditActivite] = useState<TechActivite>('SAV');
+  const [editCompetences, setEditCompetences] = useState<NaCompetence[]>([]);
 
   // Technicians according to user permission (Intra-Secteur for Orienteur vs National for Manager)
   const allScopedTechnicians = store.getTechnicians(currentUser);
@@ -145,6 +149,10 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
   const handleCreateTechnician = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (newActivite === 'NA' && !newCompetences.length) {
+      setErrorMsg('Équipe NA : choisissez au moins une compétence (câblage et / ou réalisable).');
+      return;
+    }
     if (!newName.trim() || !newPhone.trim() || !newSectorId) {
       setErrorMsg('Veuillez renseigner le nom complet, le numéro de téléphone et le secteur.');
       return;
@@ -163,6 +171,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
       telegramChatId: newTelegram.trim() || undefined,
       zoneIds: newSelectedZones,
       isActive: true,
+      activite: newActivite,
+      ...(newActivite === 'NA' ? { naCompetences: newCompetences } : {}),
     });
 
     setNewName('');
@@ -190,11 +200,17 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
     setEditSelectedZones([...tech.zoneIds]);
     setEditIsActive(tech.isActive);
     setEditNotes(tech.notes || '');
+    setEditActivite(techActivite(tech));
+    setEditCompetences(tech.naCompetences ?? []);
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTech) return;
+    if (editActivite === 'NA' && !editCompetences.length) {
+      alert('Équipe NA : choisissez au moins une compétence (câblage et / ou réalisable).');
+      return;
+    }
 
     // Security check: Orienteur cannot reassign a technician outside their sector
     if (isDispatcher) {
@@ -212,6 +228,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
       zoneIds: editSelectedZones,
       isActive: editIsActive,
       notes: editNotes.trim() || undefined,
+      activite: editActivite,
+      naCompetences: editActivite === 'NA' ? editCompetences : [],
     });
 
     setEditingTech(null);
@@ -428,6 +446,9 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                       <tr key={t.id} className={!t.isActive ? 'bg-slate-50/70 opacity-60' : 'hover:bg-slate-50/50'}>
                         <td className="py-3 px-4 font-bold text-slate-900">
                           {t.fullName}
+                          <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${techActivite(t) === 'NA' ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-600'}`}>
+                            {techActivite(t) === 'NA' ? `NA · ${(t.naCompetences ?? []).map(c => (c === 'cablage' ? 'câblage' : 'réalisable')).join(' + ') || '?'}` : 'SAV'}
+                          </span>
                           {t.notes && (
                             <span className="text-[10px] text-slate-400 block font-normal">
                               {t.notes}
@@ -578,6 +599,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                 required
               />
             </div>
+
+            <ActivityFields activite={newActivite} onActivite={setNewActivite} competences={newCompetences} onCompetences={setNewCompetences} />
 
             <div>
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">
@@ -765,6 +788,8 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
                   />
                 </div>
 
+                <ActivityFields activite={editActivite} onActivite={setEditActivite} competences={editCompetences} onCompetences={setEditCompetences} />
+
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 block mb-1 flex items-center justify-between">
                     <span>Secteur d'affectation</span>
@@ -885,3 +910,30 @@ export const TechniciensView: React.FC<TechniciensViewProps> = ({ currentUser })
     </div>
   );
 };
+
+/** Activity of the technician: SAV (Telegram flow) or NA (new connections), and the NA competences. */
+const ActivityFields: React.FC<{ activite: TechActivite; onActivite: (a: TechActivite) => void; competences: NaCompetence[]; onCompetences: (c: NaCompetence[]) => void }> =
+  ({ activite, onActivite, competences, onCompetences }) => (
+    <div className="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+      <div className="text-[11px] font-semibold text-slate-700">Activité *</div>
+      <div className="flex gap-2">
+        {(['SAV', 'NA'] as TechActivite[]).map(a => (
+          <button key={a} type="button" onClick={() => onActivite(a)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${activite === a ? 'bg-brand-navy-900 text-white border-brand-navy-900' : 'bg-white border-slate-300 text-slate-700'}`}>
+            {a === 'SAV' ? 'SAV (dérangements, Telegram)' : 'NA (nouveaux raccordements)'}
+          </button>
+        ))}
+      </div>
+      {activite === 'NA' && (
+        <div className="flex flex-wrap gap-3 text-xs">
+          <span className="text-slate-600">Compétences :</span>
+          {(Object.keys(NA_COMPETENCE_LABELS) as NaCompetence[]).map(c => (
+            <label key={c} className="flex items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={competences.includes(c)} onChange={e => onCompetences(e.target.checked ? [...competences, c] : competences.filter(x => x !== c))} />
+              {NA_COMPETENCE_LABELS[c]}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );

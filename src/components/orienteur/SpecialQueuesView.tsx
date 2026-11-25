@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Ticket, User, Technician } from '../../types';
+import { Ticket, User, Technician, isSavTechnician } from '../../types';
 import { store } from '../../services/storage';
 import { StatusPill } from '../tickets/StatusPill';
 import { 
@@ -30,7 +30,7 @@ export const SpecialQueuesView: React.FC<SpecialQueuesViewProps> = ({
   const [targetZoneId, setTargetZoneId] = useState<string>('');
 
   const tickets = store.getTickets(currentUser);
-  const technicians = store.getTechnicians(currentUser).filter(t => t.isActive);
+  const technicians = store.getTechnicians(currentUser).filter(t => t.isActive && isSavTechnician(t));
   const zones = store.getTechnicalZones(currentUser);
 
   const secondVisitTickets = tickets.filter(t => t.visitCount > 1);
