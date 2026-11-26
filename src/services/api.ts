@@ -99,7 +99,7 @@ export interface EligibilityCheck {
   message: string | null;
 }
 export function eligibilityLayers() {
-  return authedGet<{ layers: LayerMeta[]; geocoder: string | null }>('/api/eligibility');
+  return authedGet<{ layers: LayerMeta[]; geocoder: string | null; runs: import('../domain/geo/runs').EligibilityRun[] }>('/api/eligibility');
 }
 export function eligibilityPost<T>(body: Record<string, unknown>) {
   return authedPost<T>('/api/eligibility', body);

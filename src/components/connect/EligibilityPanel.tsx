@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { checkEligibility, eligibilityLayers, eligibilityPost, type EligibilityCheck } from '../../services/api';
 import type { CheckResult, LayerMeta } from '../../domain/geo/types';
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, Layers, MapPin, Search, Trash2, Upload, XCircle } from 'lucide-react';
+import { RUN_CHUNK_ROWS, RUN_KEEP_DAYS, RUN_MAX_ROWS, emptyCounts, type EligibilityRun, type RunCounts } from '../../domain/geo/runs';
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, History, Layers, MapPin, Search, Trash2, Upload, XCircle } from 'lucide-react';
 
 const PRECISION: Record<string, string> = {
   houseNumber: 'numéro vérifié', place: 'lieu nommé', street: 'niveau rue', intersection: 'intersection', locality: 'quartier', administrativeArea: 'ville',
@@ -13,10 +14,13 @@ const DC_SRC: Record<string, string> = { zone: 'Zone KMZ', polygone: 'Polygone K
 /** Eligibility of addresses (point in a validated KMZ polygon) and, for the manager, KMZ layers. */
 export const EligibilityPanel: React.FC<{ isManager: boolean }> = ({ isManager }) => {
   const [layers, setLayers] = useState<LayerMeta[] | null>(null);
+  const [runs, setRuns] = useState<EligibilityRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const load = async () => {
     try {
-      setLayers((await eligibilityLayers()).layers);
+      const res = await eligibilityLayers();
+      setLayers(res.layers);
+      setRuns(res.runs ?? []);
     } catch (e: any) {
       setError(e?.message || 'Chargement impossible.');
     }
@@ -36,8 +40,9 @@ export const EligibilityPanel: React.FC<{ isManager: boolean }> = ({ isManager }
       )}
       <div className="grid xl:grid-cols-2 gap-4 items-start">
         <SingleCheck />
-        <FileCheck />
+        <FileCheck onSaved={() => void load()} />
       </div>
+      <RunsHistory runs={runs} isManager={isManager} onChanged={() => void load()} />
       {isManager && layers && <LayersAdmin layers={layers} onChanged={load} />}
     </div>
   );
@@ -110,12 +115,56 @@ const CheckCard: React.FC<{ res: EligibilityCheck }> = ({ res }) => {
 
 interface Row { index: number; address: string; check: EligibilityCheck | null; error: string | null }
 
-const FileCheck: React.FC = () => {
+/** One result row of the Excel: the original columns, then the verdict columns. */
+function resultRow(rec: Record<string, string>, row: Row | undefined): Record<string, string | number> {
+  const c: CheckResult | null = row?.check?.result ?? null;
+  return {
+    ...rec,
+    'Dans KMZ': row?.check ? verdictOf(row.check) : row?.error ? 'Erreur' : '',
+    'DC': c?.dcArea?.dc ?? row?.check?.refDc ?? '',
+    'Provenance DC': c?.dcArea ? DC_SRC[c.dcArea.source] + (c.dcArea.source === 'plus_proche' ? ` (${Math.round(c.dcArea.distanceM)} m)` : '') : row?.check?.refDc ? 'Quartier de l’adresse (KMZ)' : '',
+    'Plaque (KMZ)': c?.zone?.label ?? '',
+    'ZO': c?.zone?.zo ?? '',
+    'Distance zone la plus proche (m)': c?.zone ? 0 : c?.nearestZone ? Math.round(c.nearestZone.distanceM) : '',
+    'Adresse trouvée': c?.geocode.label ?? '',
+    'Précision position': c ? `${c.geocode.provider ?? c.geocode.source} · ${PRECISION[c.geocode.resultType ?? ''] ?? c.geocode.resultType ?? ''} (${c.geocodeScore}/100)` : '',
+    'Latitude': c ? Number(c.position.lat.toFixed(6)) : '',
+    'Longitude': c ? Number(c.position.lng.toFixed(6)) : '',
+    'Motifs': c?.reasons.join(' | ') ?? row?.check?.message ?? row?.error ?? '',
+  };
+}
+
+function countsOf(rows: Row[]): RunCounts {
+  const s = emptyCounts();
+  for (const r of rows) {
+    if (r.error) s.erreur++;
+    else if (r.check) {
+      const v = verdictOf(r.check);
+      if (v === 'Oui') s.oui++;
+      else if (v === 'Non') s.non++;
+      else s.introuvable++;
+    }
+  }
+  return s;
+}
+
+const writeXlsx = (rows: Record<string, unknown>[], filename: string) => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Résultats');
+  XLSX.writeFile(wb, filename.replace(/\.(xlsx|xls|csv)$/i, '') + '-eligibilite.xlsx');
+};
+
+/**
+ * Checks every address of a file, two at a time; the results are saved on the server by blocks of
+ * RUN_CHUNK_ROWS rows as they come, so that they stay available 7 days (history below).
+ */
+const FileCheck: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
   const [file, setFile] = useState<{ name: string; headers: string[]; records: Record<string, string>[] } | null>(null);
   const [column, setColumn] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const open = async (f: File) => {
     setError(null);
@@ -124,7 +173,7 @@ const FileCheck: React.FC = () => {
       const wb = XLSX.read(await f.arrayBuffer(), { cellDates: false });
       const records = XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
       if (!records.length) throw new Error('Le fichier ne contient aucune ligne.');
-      if (records.length > 5000) throw new Error(`Fichier trop volumineux : ${records.length} lignes (maximum 5 000).`);
+      if (records.length > RUN_MAX_ROWS) throw new Error(`Fichier trop volumineux : ${records.length} lignes (maximum ${RUN_MAX_ROWS.toLocaleString('fr-FR')}).`);
       const headers = Object.keys(records[0]);
       setFile({ name: f.name, headers, records });
       setColumn(headers.find(h => /adres|address/i.test(h)) ?? headers[0]);
@@ -137,64 +186,76 @@ const FileCheck: React.FC = () => {
     if (!file) return;
     setRunning(true);
     setError(null);
+    setSaveError(null);
     const out: Row[] = file.records.map((r, index) => ({ index, address: String(r[column] ?? '').trim(), check: null, error: null }));
     setRows([...out]);
+    const isDone = (r: Row) => !!(r.check || r.error);
+    const chunkCount = Math.ceil(out.length / RUN_CHUNK_ROWS);
+    const saved = new Set<number>();
+    let runId: string | null = null;
+    try {
+      runId = (await eligibilityPost<{ run: EligibilityRun }>({ action: 'RUN_START', filename: file.name, column, total: out.length })).run.id;
+      onSaved();
+    } catch (e: any) {
+      setSaveError(`Résultats non enregistrés dans l’historique : ${e?.message || 'erreur'}. Pensez à les exporter.`);
+    }
+    // Blocks are saved one after the other, in a queue
+    let queue: Promise<void> = Promise.resolve();
+    const save = (i: number, finished = false) => {
+      if (!runId) return;
+      saved.add(i);
+      const id = runId;
+      queue = queue.then(async () => {
+        const slice = out.slice(i * RUN_CHUNK_ROWS, (i + 1) * RUN_CHUNK_ROWS);
+        try {
+          await eligibilityPost({
+            action: 'RUN_APPEND', runId: id, index: i, finished,
+            rows: slice.map(r => resultRow(file.records[r.index], r)),
+            counts: countsOf(out), done: out.filter(isDone).length,
+          });
+        } catch (e: any) {
+          setSaveError(`Enregistrement de l’historique incomplet : ${e?.message || 'erreur'}. Pensez à exporter les résultats.`);
+        }
+      });
+    };
+    const settle = (row: Row) => {
+      const i = Math.floor(row.index / RUN_CHUNK_ROWS);
+      if (!saved.has(i) && out.slice(i * RUN_CHUNK_ROWS, (i + 1) * RUN_CHUNK_ROWS).every(isDone)) save(i);
+    };
+
     let next = 0;
     let stop = false;
     // Two at a time, as in the prototype (quotas of the geocoders)
     const worker = async () => {
       while (!stop && next < out.length) {
         const row = out[next++];
-        if (!row.address) { row.error = 'Adresse vide'; continue; }
-        try {
-          row.check = await checkEligibility({ address: row.address });
-        } catch (e: any) {
-          row.error = e?.message || 'Erreur';
-          if (/quota|clé|indisponible/i.test(row.error!)) { stop = true; setError(`Traitement interrompu : ${row.error}`); }
+        if (!row.address) row.error = 'Adresse vide';
+        else {
+          try {
+            row.check = await checkEligibility({ address: row.address });
+          } catch (e: any) {
+            row.error = e?.message || 'Erreur';
+            if (/quota|clé|indisponible/i.test(row.error!)) { stop = true; setError(`Traitement interrompu : ${row.error}`); }
+          }
         }
+        settle(row);
         setRows([...out]);
       }
     };
     await Promise.all([worker(), worker()]);
+    // Blocks left (interrupted run), then the final state
+    for (let i = 0; i < chunkCount; i++) if (!saved.has(i)) save(i);
+    if (runId) {
+      saved.delete(chunkCount - 1);
+      save(chunkCount - 1, true);
+    }
+    await queue;
     setRunning(false);
+    onSaved();
   };
 
   const done = rows.filter(r => r.check || r.error).length;
-  const summary = { oui: 0, non: 0, introuvable: 0, erreur: 0 };
-  for (const r of rows) {
-    if (r.error) summary.erreur++;
-    else if (r.check) {
-      const v = verdictOf(r.check);
-      if (v === 'Oui') summary.oui++;
-      else if (v === 'Non') summary.non++;
-      else summary.introuvable++;
-    }
-  }
-
-  const exportXlsx = () => {
-    if (!file) return;
-    const out = file.records.map((rec, i) => {
-      const row = rows[i];
-      const c: CheckResult | null = row?.check?.result ?? null;
-      return {
-        ...rec,
-        'Dans KMZ': row?.check ? verdictOf(row.check) : row?.error ? 'Erreur' : '',
-        'DC': c?.dcArea?.dc ?? row?.check?.refDc ?? '',
-        'Provenance DC': c?.dcArea ? DC_SRC[c.dcArea.source] + (c.dcArea.source === 'plus_proche' ? ` (${Math.round(c.dcArea.distanceM)} m)` : '') : row?.check?.refDc ? 'Quartier de l’adresse (KMZ)' : '',
-        'Plaque (KMZ)': c?.zone?.label ?? '',
-        'ZO': c?.zone?.zo ?? '',
-        'Distance zone la plus proche (m)': c?.zone ? 0 : c?.nearestZone ? Math.round(c.nearestZone.distanceM) : '',
-        'Adresse trouvée': c?.geocode.label ?? '',
-        'Précision position': c ? `${c.geocode.provider ?? c.geocode.source} · ${PRECISION[c.geocode.resultType ?? ''] ?? c.geocode.resultType ?? ''} (${c.geocodeScore}/100)` : '',
-        'Latitude': c ? Number(c.position.lat.toFixed(6)) : '',
-        'Longitude': c ? Number(c.position.lng.toFixed(6)) : '',
-        'Motifs': c?.reasons.join(' | ') ?? row?.check?.message ?? row?.error ?? '',
-      };
-    });
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Résultats');
-    XLSX.writeFile(wb, file.name.replace(/\.(xlsx|xls|csv)$/i, '') + '-eligibilite.xlsx');
-  };
+  const summary = countsOf(rows);
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
@@ -212,7 +273,9 @@ const FileCheck: React.FC = () => {
           <button onClick={() => void run()} disabled={running} className="px-3 py-1.5 rounded-lg bg-brand-navy-900 text-white font-bold disabled:opacity-40">
             {running ? `Traitement… ${done} / ${rows.length}` : 'Lancer la vérification'}
           </button>
-          {rows.length > 0 && !running && <button onClick={exportXlsx} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold">Exporter les résultats</button>}
+          {rows.length > 0 && !running && (
+            <button onClick={() => writeXlsx(file.records.map((rec, i) => resultRow(rec, rows[i])), file.name)} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold">Exporter les résultats</button>
+          )}
         </div>
       )}
       {rows.length > 0 && (
@@ -224,7 +287,93 @@ const FileCheck: React.FC = () => {
         </div>
       )}
       {error && <div className="text-xs font-semibold text-rose-700">{error}</div>}
-      <p className="text-[11px] text-slate-500">Les réponses des géocodeurs sont mémorisées : relancer le même fichier ne consomme pas de quota.</p>
+      {saveError && <div className="text-xs font-semibold text-amber-700">{saveError}</div>}
+      <p className="text-[11px] text-slate-500">Les résultats sont enregistrés au fur et à mesure et gardés {RUN_KEEP_DAYS} jours (historique ci-dessous). Les réponses des géocodeurs sont mémorisées : relancer le même fichier ne consomme pas de quota.</p>
+    </section>
+  );
+};
+
+// ---------------------------------------------------------------- history of the file checks
+
+const RUN_STATUS: Record<EligibilityRun['status'], [string, string]> = {
+  termine: ['Terminée', 'bg-emerald-100 text-emerald-800'],
+  en_cours: ['En cours', 'bg-sky-100 text-sky-800'],
+  interrompu: ['Interrompue', 'bg-amber-100 text-amber-900'],
+};
+
+const RunsHistory: React.FC<{ runs: EligibilityRun[]; isManager: boolean; onChanged: () => void }> = ({ runs, isManager, onChanged }) => {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const download = async (r: EligibilityRun) => {
+    setBusy(r.id);
+    setError(null);
+    try {
+      const { rows } = await eligibilityPost<{ rows: Record<string, unknown>[] }>({ action: 'RUN_ROWS', runId: r.id });
+      writeXlsx(rows, r.filename);
+    } catch (e: any) {
+      setError(e?.message || 'Téléchargement impossible.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const remove = async (r: EligibilityRun) => {
+    if (!confirm(`Supprimer les résultats de « ${r.filename} » ?`)) return;
+    setBusy(r.id);
+    try {
+      await eligibilityPost({ action: 'RUN_DELETE', runId: r.id });
+      onChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Suppression impossible.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto">
+      <div className="px-4 pt-3 pb-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><History className="w-4 h-4" /> Historique des vérifications de fichiers</h3>
+        <span className="text-[11px] text-slate-500">gardé {RUN_KEEP_DAYS} jours{isManager ? ' · toutes les vérifications' : ' · vos vérifications'}</span>
+      </div>
+      {error && <div className="mx-4 mb-2 text-xs font-semibold text-rose-700">{error}</div>}
+      {!runs.length ? <p className="px-4 pb-4 text-sm text-slate-500">Aucune vérification sur les {RUN_KEEP_DAYS} derniers jours.</p> : (
+        <table className="w-full text-xs min-w-[820px]">
+          <thead>
+            <tr className="text-[10px] uppercase tracking-wider text-slate-400 text-left border-y border-slate-100">
+              <th className="font-bold px-4 py-2">Date</th>
+              <th className="font-bold px-2">Fichier</th>
+              {isManager && <th className="font-bold px-2">Par</th>}
+              <th className="font-bold px-2 text-right">Adresses</th>
+              <th className="font-bold px-2 text-right text-emerald-700">Dans KMZ</th>
+              <th className="font-bold px-2 text-right text-rose-600">Hors KMZ</th>
+              <th className="font-bold px-2 text-right">Introuvables</th>
+              <th className="font-bold px-2 text-right text-amber-700">Erreurs</th>
+              <th className="font-bold px-2">État</th>
+              <th className="font-bold px-2">Supprimé le</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map(r => (
+              <tr key={r.id} className="border-t border-slate-50">
+                <td className="px-4 py-1.5 whitespace-nowrap">{new Date(r.createdAt).toLocaleString('fr-FR')}</td>
+                <td className="px-2 font-semibold text-slate-900 max-w-64 truncate" title={r.filename}>{r.filename}</td>
+                {isManager && <td className="px-2">{r.createdBy}</td>}
+                <td className="px-2 text-right tabular-nums">{r.done.toLocaleString('fr-FR')}{r.done < r.total ? ` / ${r.total.toLocaleString('fr-FR')}` : ''}</td>
+                <td className="px-2 text-right tabular-nums font-bold text-emerald-700">{r.counts.oui}</td>
+                <td className="px-2 text-right tabular-nums font-bold text-rose-600">{r.counts.non}</td>
+                <td className="px-2 text-right tabular-nums">{r.counts.introuvable}</td>
+                <td className="px-2 text-right tabular-nums text-amber-700">{r.counts.erreur}</td>
+                <td className="px-2"><span className={`px-2 py-0.5 rounded-full font-semibold ${RUN_STATUS[r.status][1]}`}>{RUN_STATUS[r.status][0]}</span></td>
+                <td className="px-2 text-slate-500 whitespace-nowrap">{new Date(r.expiresAt).toLocaleDateString('fr-FR')}</td>
+                <td className="px-2 text-right whitespace-nowrap">
+                  <button disabled={busy === r.id} onClick={() => void download(r)} className="px-2.5 py-1 rounded-lg bg-brand-navy-900 text-white font-bold disabled:opacity-40 inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" />Excel</button>
+                  <button disabled={busy === r.id} onClick={() => void remove(r)} className="ml-1 p-1 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50" title="Supprimer"><Trash2 className="w-4 h-4" /></button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 };
