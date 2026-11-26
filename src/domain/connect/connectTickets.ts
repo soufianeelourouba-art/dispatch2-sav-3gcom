@@ -166,9 +166,14 @@ function withEcart(t: ConnectTicket): ConnectTicket {
 // ---- Corrections (stored in the database, shared by every user)
 
 export const HORS_ZONE = 'HORS_ZONE';
+/**
+ * Ticket closed in reality but left open in Connect by mistake: removed by the manager (ticket scope only),
+ * treated as closed everywhere, as if it were not in the import. Cancellable like any correction.
+ */
+export const CLOTURE = 'CLOTURE';
 
 export interface CorrectionEntry {
-  /** Target sector (same DC), or HORS_ZONE */
+  /** Target sector (same DC), HORS_ZONE, or CLOTURE (ticket closed outside Connect) */
   cible: string;
   note: string;
   /** ISO date of the correction */
@@ -192,6 +197,11 @@ export function applyCorrections(tickets: ConnectTicket[], c: CorrectionSet): Co
     if (!e) return t;
     const portee = byTicket ? 'ticket' : 'quartier';
     const date = new Date(e.date).toLocaleDateString('fr-FR');
+    if (e.cible === CLOTURE) {
+      // Only a ticket correction closes a ticket (never a whole quartier)
+      if (!byTicket) return t;
+      return { ...t, etat: 'clos', methode: `Retiré (déjà clôturé) le ${date}${e.note ? ` : ${e.note}` : ''}`, correction: 'ticket' };
+    }
     if (e.cible === HORS_ZONE) {
       return withEcart({ ...t, secteur: t.secteurAuto, confiance: t.confianceAuto, methode: `Mis hors zone (${portee}) le ${date}`, horsZone: true, correction: portee });
     }

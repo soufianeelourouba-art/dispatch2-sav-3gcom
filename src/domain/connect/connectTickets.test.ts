@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyCorrections, etatOf, exportRows, HORS_ZONE, isDegroupage, missingConnectColumns, operateurOf, readConnectRows } from './connectTickets';
+import { applyCorrections, CLOTURE, etatOf, exportRows, HORS_ZONE, isDegroupage, missingConnectColumns, operateurOf, readConnectRows } from './connectTickets';
 import { zoneKey, type Referentiel } from './sectorRules';
 
 const zk = zoneKey('AIN CHOK EL FIDA', 'CASABLANCA AIN CHOCK', 'Hay Salama');
@@ -89,5 +89,17 @@ describe('corrections de l\'exploitation', () => {
     expect(Object.keys(r).slice(0, 6)).toEqual(['Vrai secteur', 'Activité', 'État', 'Confiance secteur', 'Méthode', 'Écart avec Connect']);
     expect(r['Vrai secteur']).toBe('Hors zone');
     expect(r['Réf commande']).toBe('C1');
+  });
+});
+
+describe('ticket retiré (déjà clôturé, fausse manipulation Connect)', () => {
+  it('le ticket est clos partout ; une correction de quartier ne ferme jamais un ticket', () => {
+    const [t] = readConnectRows([row()], ref);
+    const date = '2026-11-26T10:00:00Z';
+    const [closed] = applyCorrections([t], { tickets: { C1: { cible: CLOTURE, note: 'fausse manip', date } }, quartiers: {} });
+    expect(closed.etat).toBe('clos');
+    expect(closed.secteur).toBe(t.secteur);
+    const [byZone] = applyCorrections([t], { tickets: {}, quartiers: { [t.zone!]: { cible: CLOTURE, note: '', date } } });
+    expect(byZone.etat).toBe(t.etat);
   });
 });

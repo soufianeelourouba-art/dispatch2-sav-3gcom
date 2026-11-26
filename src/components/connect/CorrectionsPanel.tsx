@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { HORS_ZONE } from '../../domain/connect/connectTickets';
+import { CLOTURE, HORS_ZONE } from '../../domain/connect/connectTickets';
 import { DC_LABELS, fold } from '../../domain/connect/sectorRules';
 import { sectorColor } from '../../domain/connect/colors';
 import type { CorrectionRow } from '../../domain/connect/payload';
@@ -33,7 +33,9 @@ export const CorrectionsPanel: React.FC<{ corrections: CorrectionRow[]; onCancel
               <td className="px-2 py-2 font-semibold text-slate-900">{c.libelle}</td>
               <td className="px-2 py-2 text-slate-600">{DC_LABELS[fold(c.dc)] ?? c.dc}</td>
               <td className="px-2 py-2">
-                {c.cible === HORS_ZONE
+                {c.cible === CLOTURE
+                  ? <span className="font-bold text-rose-700">Retiré (déjà clôturé)</span>
+                  : c.cible === HORS_ZONE
                   ? <span className="font-bold text-slate-900">Hors zone</span>
                   : <span className="inline-flex items-center gap-1.5 font-bold text-slate-900"><span className="w-2 h-2 rounded-full" style={{ background: sectorColor(c.cible) }} />{c.cible}</span>}
               </td>

@@ -16,7 +16,7 @@ import {
   activeCorrections, allClassifiedTickets, classifiedTickets, correctionsCol, CHUNK_ROWS, importsCol, invalidateReferentiel, latestImport, latestKey, loadRows, rowActivite, stateDoc,
   type ConnectImport, type ImportActivite, type SectorCorrection,
 } from './_lib/connect.js';
-import { HORS_ZONE, missingConnectColumns, type ConnectTicket } from '../src/domain/connect/connectTickets.js';
+import { CLOTURE, HORS_ZONE, missingConnectColumns, type ConnectTicket } from '../src/domain/connect/connectTickets.js';
 import { addVotes, connectDate, type VotesDoc } from '../src/domain/connect/referentiel.js';
 import { reconcile } from '../src/domain/connect/reconcile.js';
 import { DC_SECTORS, fold } from '../src/domain/connect/sectorRules.js';
@@ -235,9 +235,14 @@ async function correction(user: User, body: any) {
   const targets = await correctionTarget(scope, key);
   const t = targets[0];
   const dcSectors = DC_SECTORS[fold(t.dc)] ?? [];
-  if (cible !== HORS_ZONE && !dcSectors.includes(cible)) throw new HttpError(400, `Secteur invalide : choisissez un secteur de la DC ${t.dc} ou « Hors zone ».`);
+  if (cible === CLOTURE) {
+    // Removing a ticket closed outside Connect: manager only, one ticket at a time, with the reason
+    if (user.role !== 'MANAGER') throw new HttpError(403, 'Seul le manager peut retirer un ticket.');
+    if (scope !== 'ticket') throw new HttpError(400, 'On ne retire qu’un ticket à la fois.');
+    if (note.length < 5) throw new HttpError(400, 'Indiquez pourquoi le ticket est retiré (ex. clôturé, fausse manipulation Connect).');
+  } else if (cible !== HORS_ZONE && !dcSectors.includes(cible)) throw new HttpError(400, `Secteur invalide : choisissez un secteur de la DC ${t.dc} ou « Hors zone ».`);
   const { scope: mine } = await sectorsAndScope(user);
-  if (!visible(mine, cible, ...targets.map(x => x.secteur))) throw new HttpError(403, 'Ce ticket ou ce quartier n’est pas dans vos secteurs.');
+  if (cible !== CLOTURE && !visible(mine, cible, ...targets.map(x => x.secteur))) throw new HttpError(403, 'Ce ticket ou ce quartier n’est pas dans vos secteurs.');
 
   const { list } = await activeCorrections();
   const batch = adminDb().batch();
