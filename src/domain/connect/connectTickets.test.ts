@@ -19,6 +19,15 @@ describe('état de suivi', () => {
       expect(etatOf(s)).toBe('litige');
     }
   });
+  it('SAV : intervention « Clôturée » dans Connect = ticket clos, quel que soit le statut (NA non concerné)', () => {
+    const etat = (extra: Record<string, string>) => readConnectRows([row(extra)], ref)[0].etat;
+    expect(etat({ Statut: 'Suspendu', "État de l'intervention": 'Clôturée' })).toBe('clos');
+    expect(etat({ Statut: 'En cours', "État de l'intervention": 'Clôturée' })).toBe('clos');
+    expect(etat({ Statut: 'Planifié', "État de l'intervention": 'Cloturee' })).toBe('clos');
+    expect(etat({ Statut: 'Suspendu', "État de l'intervention": '' })).toBe('litige');
+    expect(etat({ Statut: 'En cours', "État de l'intervention": 'Planifiée' })).toBe('en cours');
+    expect(etat({ Type: 'Raccordement FTTH IAM', Statut: 'Intervention Terminée NOK', "État de l'intervention": 'Clôturée' })).toBe('litige');
+  });
   it('clos et en cours', () => {
     for (const s of ['Clos', 'Terminée', 'Annulée', 'Intervention Terminée']) expect(etatOf(s)).toBe('clos');
     for (const s of ['Nouvelle', 'En cours', 'Planifié', 'En attente de qualification']) expect(etatOf(s)).toBe('en cours');

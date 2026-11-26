@@ -95,16 +95,17 @@ try {
   const all = await get(manager);
   const sav = all.tickets.filter((t: any) => !t.horsZone && t.activite === 'SAV');
   const enCours = sav.filter((t: any) => t.etat === 'en cours');
-  check('Tableau de bord SAV : tickets SAV ouverts seulement (514), aucun NA ni clos', all.tickets.length === 514 && all.tickets.every((t: any) => t.etat !== 'clos' && t.activite === 'SAV'), all.tickets.length);
+  // SAV whose intervention is "Clôturée" in Connect are closed (decision of 2026-11-26): 188 + 7 open
+  check('Tableau de bord SAV : tickets SAV ouverts seulement (195), aucun NA ni clos', all.tickets.length === 195 && all.tickets.every((t: any) => t.etat !== 'clos' && t.activite === 'SAV'), all.tickets.length);
   check('Tableau de bord SAV : son propre import', all.import?.filename && all.import.rowCount === rows.length, all.import);
   const na = naDash.rows;
-  check('SAV instance / litige : 278 / 236', `${enCours.length}/${sav.filter((t: any) => t.etat === 'litige').length}` === '278/236');
+  check('SAV instance / litige : 188 / 7', `${enCours.length}/${sav.filter((t: any) => t.etat === 'litige').length}` === '188/7');
   const pbc = allRows.filter(r => /traitement pbc/i.test(r['Statut'])).length;
   check(`NA instance / litige : ${292 - pbc} / ${267 + pbc} (les ${pbc} « Traitement PBC » passent en litige)`, `${na.filter((t: any) => t.etat === 'en cours').length}/${na.filter((t: any) => t.etat === 'litige').length}` === `${292 - pbc}/${267 + pbc}`);
   check('NA par réseau : IAM 294, Inwi 112, Orange 153',
     `${na.filter((t: any) => t.reseau === 'IAM').length}/${na.filter((t: any) => t.reseau === 'Inwi').length}/${na.filter((t: any) => t.reseau === 'Orange').length}` === '294/112/153');
-  check('SAV en cours FIDA / Haddaouia : 122 / 74',
-    `${enCours.filter((t: any) => t.secteur === 'FIDA').length}/${enCours.filter((t: any) => t.secteur === 'Haddaouia').length}` === '122/74');
+  check('SAV en cours FIDA / Haddaouia : 62 / 54',
+    `${enCours.filter((t: any) => t.secteur === 'FIDA').length}/${enCours.filter((t: any) => t.secteur === 'Haddaouia').length}` === '62/54');
   check('Données brutes non envoyées au navigateur', all.tickets.every((t: any) => !('raw' in t)));
   const absent = all.gaps.filter((g: any) => g.kinds.includes('ABSENT_DISPATCH'));
   // Expected: open SAV tickets of Connect whose number is not in the dispatch (the test project may hold sample dispatch tickets)
@@ -134,7 +135,7 @@ try {
   const hz = await post(manager, { action: 'CORRECTION', scope: 'ticket', key: t.ref, cible: 'HORS_ZONE', note: '' });
   const afterHz = await get(manager);
   const enCoursHz = afterHz.tickets.filter((x: any) => !x.horsZone && x.activite === 'SAV' && x.etat === 'en cours').length;
-  check('Hors zone : retiré des compteurs (277 en cours)', hz.status === 200 && enCoursHz === 277, enCoursHz);
+  check('Hors zone : retiré des compteurs (187 en cours)', hz.status === 200 && enCoursHz === 187, enCoursHz);
   const oldOnes = await db.collection('sectorCorrections').where('key', '==', t.ref).get();
   check('Historique conservé : la réaffectation précédente est désactivée, pas supprimée', oldOnes.size === 2 && oldOnes.docs.filter(d => d.get('active')).length === 1);
   const cancel = await post(manager, { action: 'CORRECTION_CANCEL', scope: 'ticket', key: t.ref });

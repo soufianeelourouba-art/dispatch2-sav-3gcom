@@ -98,6 +98,13 @@ export function etatOf(statut: string): Etat {
   return 'en cours';
 }
 
+/**
+ * SAV only: an intervention marked "Clôturée" in Connect (column "État de l'intervention") closes the
+ * ticket, whatever its status (manager's decision of 2026-11-26).
+ */
+export const savInterventionClosed = (activite: 'SAV' | 'Production', etatIntervention: unknown) =>
+  activite === 'SAV' && /^cl[oô]tur/i.test(String(etatIntervention ?? '').trim());
+
 export const REQUIRED_CONNECT_COLUMNS = ['Direction Commerciale', 'Adresse', 'Type', 'Statut'];
 
 export function missingConnectColumns(headers: string[]): string[] {
@@ -116,7 +123,7 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       type: String(r['Type'] ?? ''),
       activite: activity(r['Type']),
       statut,
-      etat: etatOf(statut),
+      etat: savInterventionClosed(activity(r['Type']), r["État de l'intervention"]) ? 'clos' : etatOf(statut),
       etape: String(r['Étape en cours'] ?? ''),
       attenteChez: String(r['En attente chez'] ?? ''),
       attenteJours: r['En attente depuis (jours)'] === '' || Number.isNaN(days) ? null : days,

@@ -39,11 +39,13 @@ const checks: [string, string, string][] = [
   ['Confiance', 'validé 1691, sûr 3637, probable 81, à vérifier 42, non classé 6',
     `validé ${conf('validé')}, sûr ${conf('sûr')}, probable ${conf('probable')}, à vérifier ${conf('à vérifier')}, non classé ${conf('non classé') + conf('hors périmètre')}`],
   ['Tickets avec écart Connect', '110', String(count(inZone, t => t.ecart))],
-  ['SAV (en cours / litige / clos / tous)', '278 / 236 / 3137 / 3651',
+  // SAV states: SPEC.md §5 gave 278 / 236 / 3137, 196 / 30 / 52 and 122 / 74. Manager's decision of
+  // 2026-11-26: a SAV ticket whose intervention is "Clôturée" in Connect is closed (319 tickets here).
+  ['SAV (en cours / litige / clos / tous)', '188 / 7 / 3456 / 3651',
     `${savEnCours.length} / ${count(sav, t => t.etat === 'litige')} / ${count(sav, t => t.etat === 'clos')} / ${sav.length}`],
-  ['SAV en cours par DC (Aïn Chok / Anfa / Aïn Sebaâ)', '196 / 30 / 52',
+  ['SAV en cours par DC (Aïn Chok / Anfa / Aïn Sebaâ)', '116 / 24 / 48',
     Object.keys(DC_SECTORS).map(dc => ofDc(savEnCours, dc).length).join(' / ')],
-  ['SAV en cours Aïn Chok El Fida (FIDA / Haddaouia)', '122 / 74',
+  ['SAV en cours Aïn Chok El Fida (FIDA / Haddaouia)', '62 / 54',
     DC_SECTORS['AIN CHOK EL FIDA'].map(s => count(ofDc(savEnCours, 'AIN CHOK EL FIDA'), t => t.secteur === s)).join(' / ')],
 ];
 

@@ -81,6 +81,17 @@ export const PilotagePanel: React.FC<{
     ).sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
   }, [rows, sel]);
 
+  // DC / sector in focus: the SLA table shows only its tickets
+  const focus = { dc: sel?.dc, secteur: sel?.secteur };
+  const focusLabel = focus.secteur ? (focus.secteur === '__none' ? 'Non classés' : focus.secteur) : focus.dc ? DC_LABELS[focus.dc] ?? focus.dc : null;
+  const slaRows = useMemo(() => rows.filter(r =>
+    (!focus.dc || fold(r.ticket.dc) === focus.dc)
+    && (!focus.secteur || (focus.secteur === '__none' ? !r.ticket.secteur : r.ticket.secteur === focus.secteur))), [rows, focus.dc, focus.secteur]);
+  const focusOn = (dc: string, secteur?: string) => {
+    setSel({ dc, secteur, label: secteur ? (secteur === '__none' ? 'Non classés' : secteur) : DC_LABELS[dc] ?? dc });
+    setTimeout(() => document.getElementById('pilotage-sla')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
   const pick = (s: Selection) => {
     setSel(s);
     setTimeout(() => document.getElementById('pilotage-liste')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
@@ -156,16 +167,19 @@ export const PilotagePanel: React.FC<{
               return (
                 <React.Fragment key={g.dc}>
                   <MatrixRow
-                    label={<button onClick={toggle} className="flex items-center gap-1 font-bold text-slate-900">{open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}{DC_LABELS[g.dc] ?? g.dc}</button>}
+                    label={<span className="flex items-center gap-1">
+                      <button onClick={toggle} aria-label={open ? 'Replier' : 'Déplier'} className="text-slate-500 hover:text-slate-900">{open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</button>
+                      <button onClick={() => focusOn(g.dc)} title="Voir le SLA de cette DC" className={`font-bold hover:underline ${focus.dc === g.dc && !focus.secteur ? 'text-brand-navy-700 underline' : 'text-slate-900'}`}>{DC_LABELS[g.dc] ?? g.dc}</button>
+                    </span>}
                     stats={g.stats} strong
                     onPick={(extra, label) => pick({ dc: g.dc, ...extra, label: `${DC_LABELS[g.dc] ?? g.dc}${label ? ` · ${label}` : ''}` })}
                   />
                   {open && g.sectors.map(s => (
                     <MatrixRow key={s.name}
-                      label={<span className="flex items-center gap-2 pl-6 text-slate-700">
+                      label={<button onClick={() => focusOn(g.dc, s.name)} title="Voir le SLA de ce secteur" className={`flex items-center gap-2 pl-6 hover:underline ${focus.secteur === s.name ? 'text-brand-navy-700 font-bold underline' : 'text-slate-700'}`}>
                         <span className="w-2 h-2 rounded-full" style={{ background: s.name === '__none' ? '#94a3b8' : sectorColor(s.name) }} />
                         {s.name === '__none' ? 'Non classés' : s.name}
-                      </span>}
+                      </button>}
                       stats={s.stats}
                       contacts={s.name === '__none' ? undefined : sectorContacts[s.name] ?? []}
                       onPick={(extra, label) => pick({ dc: g.dc, secteur: s.name, ...extra, label: `${s.name === '__none' ? 'Non classés' : s.name}${label ? ` · ${label}` : ''}` })}
@@ -179,7 +193,8 @@ export const PilotagePanel: React.FC<{
       </section>
 
       {/* Stage × age */}
-      <AgeMatrix rows={rows} onPick={(stage, age) => pick({ stage, age, label: `${STAGE_LABELS[stage]} · ${AGE_LABELS[age]}` })} />
+      <AgeMatrix rows={slaRows} scope={focusLabel} onReset={() => setSel(null)}
+        onPick={(stage, age) => pick({ dc: focus.dc, secteur: focus.secteur, stage, age, label: `${focusLabel ? `${focusLabel} · ` : ''}${STAGE_LABELS[stage]} · ${AGE_LABELS[age]}` })} />
 
       {/* List */}
       <section id="pilotage-liste" className="bg-white rounded-2xl border border-slate-200/80 scroll-mt-4">
@@ -284,12 +299,18 @@ const MatrixRow: React.FC<{ label: React.ReactNode; stats: PilotStats; strong?: 
     );
   };
 
-const AgeMatrix: React.FC<{ rows: PilotRow[]; onPick: (stage: Stage, age: AgeBucket) => void }> = ({ rows, onPick }) => {
+const AgeMatrix: React.FC<{ rows: PilotRow[]; scope: string | null; onReset: () => void; onPick: (stage: Stage, age: AgeBucket) => void }> = ({ rows, scope, onReset, onPick }) => {
   const buckets = AGE_BUCKETS.filter(a => a !== 'inconnu' || rows.some(r => r.age === 'inconnu'));
   const count = (s: Stage, a: AgeBucket) => rows.filter(r => r.stage === s && r.age === a).length;
   return (
-    <section className="bg-white rounded-2xl border border-slate-200/80 p-4 overflow-x-auto">
-      <h3 className="text-sm font-bold text-slate-900 mb-2">Ancienneté depuis la réception Connect (SLA 24 h)</h3>
+    <section id="pilotage-sla" className="bg-white rounded-2xl border border-slate-200/80 p-4 overflow-x-auto scroll-mt-4">
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <h3 className="text-sm font-bold text-slate-900">Ancienneté depuis la réception Connect (SLA 24 h) — {scope ?? 'toutes les DC'}</h3>
+        <span className="text-xs text-slate-500">{rows.length.toLocaleString('fr-FR')} tickets</span>
+        {scope
+          ? <button onClick={onReset} className="ml-auto px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold">Voir toutes les DC</button>
+          : <span className="ml-auto text-[11px] text-slate-500">Cliquez sur une DC ou un secteur du tableau pour filtrer</span>}
+      </div>
       <table className="w-full text-sm min-w-[600px]">
         <thead>
           <tr className="text-[10px] uppercase tracking-wider text-slate-400">
