@@ -5,7 +5,7 @@
 // Answers of the geocoders are remembered (geocodeCache): the same question is never paid twice.
 import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
 import { adminDb } from './_lib/admin.js';
-import { classifiedTickets } from './_lib/connect.js';
+import { allClassifiedTickets } from './_lib/connect.js';
 import { eligibilityLayers } from './_lib/kmz.js';
 import { addressHash, loadPositions, savePositions } from './_lib/positions.js';
 import { resolveAddress } from './_lib/resolveAddress.js';
@@ -24,7 +24,7 @@ async function connectBatch(user: User, body: any) {
   // Only tickets visible to the user (manager: all; orienteur: his sectors)
   const sectors = (await adminDb().collection('sectors').get()).docs.map(d => d.data() as Sector);
   const scope = user.role === 'MANAGER' ? null : sectors.filter(s => (user.sectorIds || []).includes(s.id) && s.connectName).map(s => s.connectName!);
-  const { tickets } = await classifiedTickets();
+  const tickets = await allClassifiedTickets();
   const wanted = tickets.filter(t => refs.includes(t.ref) && (scope === null || (t.secteur && scope.includes(t.secteur))));
 
   const [{ refs: areaRefs }, known] = await Promise.all([eligibilityLayers(), loadPositions()]);

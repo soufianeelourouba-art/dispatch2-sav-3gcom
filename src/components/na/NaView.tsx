@@ -11,6 +11,7 @@ import { sectorColor } from '../../domain/connect/colors';
 import { ageHours } from '../../domain/connect/pilotage';
 import { NaTicketDrawer } from './NaTicketDrawer';
 import { EligibilityPanel } from '../connect/EligibilityPanel';
+import { ConnectImportPanel } from '../connect/ConnectImportPanel';
 import { LITIGE_CHIP, STAGE_CHIP } from './naStyles';
 import { AlertTriangle, ChevronDown, ChevronRight, Download, Phone, RefreshCw, Search, X } from 'lucide-react';
 import { NetworkCompare, OrienteursActivity, TeamsActivity } from './NaActivity';
@@ -65,7 +66,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
   useEffect(() => setLimit(100), [filter]);
   const [exportRange, setExportRange] = useState<{ from: string; to: string } | null>(null);
   // Eligibility of addresses (KMZ coverage): NA only
-  const [page, setPage] = useState<'dashboard' | 'eligibility'>('dashboard');
+  const [page, setPage] = useState<'dashboard' | 'eligibility' | 'import'>('dashboard');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -141,12 +142,12 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
     <div className="space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="text-xs text-slate-500">
-          {data?.import ? <>Tickets NA de l’export Connect <b className="text-slate-800">{data.import.filename}</b> · importé le {new Date(data.import.importedAt).toLocaleString('fr-FR')} · clos et annulés masqués</> : 'Aucun export Connect chargé.'}
+          {data?.import ? <>Import Connect NA <b className="text-slate-800">{data.import.filename}</b> · importé le {new Date(data.import.importedAt).toLocaleString('fr-FR')} · clos et annulés masqués</> : 'Aucun export Connect chargé.'}
           {data?.scope && <span className="ml-1">· Vos secteurs : <b className="text-slate-800">{data.scope.join(', ') || 'aucun'}</b></span>}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex gap-1 p-1 bg-white rounded-xl border border-slate-200">
-            {([['dashboard', 'Tableau de bord'], ['eligibility', 'Éligibilité']] as const).map(([id, label]) => (
+            {([['dashboard', 'Tableau de bord'], ['eligibility', 'Éligibilité'], ...(data?.isManager ? [['import', 'Import Connect NA']] as const : [])] as const).map(([id, label]) => (
               <button key={id} onClick={() => setPage(id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${page === id ? 'bg-brand-navy-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{label}</button>
             ))}
           </div>
@@ -159,6 +160,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
       </div>
 
       {page === 'eligibility' && <EligibilityPanel isManager={!!data?.isManager} />}
+      {page === 'import' && data?.isManager && <ConnectImportPanel activite="NA" current={data.import} onImported={() => { void load(); setPage('dashboard'); }} />}
       {page === 'dashboard' && <>
       {error && (
         <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3 py-2 text-xs">

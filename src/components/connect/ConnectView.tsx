@@ -285,7 +285,7 @@ export const ConnectView: React.FC<{ currentUser: User; onOpenTicketHistory: (t:
         </div>
       )}
 
-      {tab === 'import' && data?.canImport && <ConnectImportPanel current={data.import} onImported={() => { void load(); setTab('pilotage'); }} />}
+      {tab === 'import' && data?.canImport && <ConnectImportPanel activite="SAV" current={data.import} onImported={() => { void load(); setTab('pilotage'); }} />}
       {tab === 'corrections' && <CorrectionsPanel corrections={data?.corrections ?? []} onCancel={cancelCorrection} />}
       {tab === 'gaps' && data && <ReconciliationPanel gaps={data.gaps} sectorContacts={data.sectorContacts} onOpenDispatchTicket={openDispatchTicket} />}
 

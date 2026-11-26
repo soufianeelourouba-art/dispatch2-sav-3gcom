@@ -26,7 +26,7 @@ if (process.argv.includes('--clean')) process.exit(0);
 
 const { classifiedTickets } = await import('../api/_lib/connect.ts');
 const { connectDate } = await import('../src/domain/connect/referentiel.ts');
-const { tickets } = await classifiedTickets();
+const { tickets } = await classifiedTickets('SAV');
 const sectors = (await db.collection('sectors').get()).docs.map(d => ({ ...(d.data() as Sector), id: d.id }));
 const techs = (await db.collection('technicians').get()).docs.map(d => ({ ...(d.data() as Technician), id: d.id }));
 const sectorByName = new Map(sectors.filter(s => s.connectName).map(s => [s.connectName!, s]));

@@ -57,7 +57,7 @@ async function loadFollowUps(): Promise<Map<string, NaFollowUp>> {
 }
 
 async function dashboard(user: User): Promise<NaDashboard> {
-  const [{ meta, tickets }, ctx, followUps] = await Promise.all([classifiedTickets(), context(user), loadFollowUps()]);
+  const [{ meta, tickets }, ctx, followUps] = await Promise.all([classifiedTickets('NA'), context(user), loadFollowUps()]);
   const now = new Date();
   const rows: NaRow[] = tickets
     .filter(t => isNa(t) && t.etat !== 'clos' && !t.horsZone && (ctx.scope === null || (t.secteur && ctx.scope.includes(t.secteur))))
@@ -75,7 +75,7 @@ async function dashboard(user: User): Promise<NaDashboard> {
   const open = rows.map(r => ({ ref: r.ref, secteur: r.secteur, etat: r.etat, stage: r.followUp.stage, litigeState: r.litigeState }));
   const all = [...followUps.values()];
   return {
-    import: meta && { filename: meta.filename, importedAt: meta.importedAt, periodFrom: meta.periodFrom, periodTo: meta.periodTo },
+    import: meta && { filename: meta.filename, importedAt: meta.importedAt, importedBy: meta.importedBy, rowCount: meta.activite ? meta.rowCount : tickets.length, periodFrom: meta.periodFrom, periodTo: meta.periodTo },
     activity: {
       teams: teamActivity(ctx.technicians, all, open, now),
       orienteurs: user.role === 'MANAGER' ? orienteurActivity(ctx.orienteurs, all, open, now) : [],
@@ -90,7 +90,7 @@ async function dashboard(user: User): Promise<NaDashboard> {
 
 /** The NA ticket of the latest export, refused when out of the user's sectors. */
 async function ticketFor(user: User, ref: string) {
-  const [{ tickets }, ctx] = await Promise.all([classifiedTickets(), context(user)]);
+  const [{ tickets }, ctx] = await Promise.all([classifiedTickets('NA'), context(user)]);
   const t = tickets.find(x => x.ref === ref);
   if (!t || !isNa(t)) throw new HttpError(404, 'Ticket NA introuvable dans le dernier export Connect.');
   if (ctx.scope !== null && !(t.secteur && ctx.scope.includes(t.secteur))) throw new HttpError(403, 'Ce ticket n’est pas dans vos secteurs.');
@@ -223,7 +223,7 @@ async function post(user: User, body: any) {
 async function exportSheet(user: User, body: any) {
   const from = str(body.from, 10), to = str(body.to, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new HttpError(400, 'Période invalide.');
-  const [{ tickets }, ctx, followUps] = await Promise.all([classifiedTickets(), context(user), loadFollowUps()]);
+  const [{ tickets }, ctx, followUps] = await Promise.all([classifiedTickets('NA'), context(user), loadFollowUps()]);
   const byRef = new Map(tickets.map(t => [t.ref, t]));
   const items = [...followUps.values()]
     .filter(f => f.nf && f.nf.date >= from && f.nf.date <= to)

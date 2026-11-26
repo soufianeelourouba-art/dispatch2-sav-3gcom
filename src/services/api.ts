@@ -63,9 +63,9 @@ export function connectDashboard() {
 }
 
 /** Sends the export rows in chunks (the server stores them), then finishes the import. */
-export async function connectImport(filename: string, rows: Record<string, string>[], onProgress: (done: number) => void) {
+export async function connectImport(activite: 'SAV' | 'NA', filename: string, rows: Record<string, string>[], onProgress: (done: number) => void) {
   const headers = rows.length ? Object.keys(rows[0]) : [];
-  const { importId, chunkRows } = await authedPost<{ importId: string; chunkRows: number }>('/api/connect', { action: 'IMPORT_START', filename, rowCount: rows.length, headers });
+  const { importId, chunkRows } = await authedPost<{ importId: string; chunkRows: number }>('/api/connect', { action: 'IMPORT_START', activite, filename, rowCount: rows.length, headers });
   for (let i = 0; i * chunkRows < rows.length; i++) {
     await authedPost('/api/connect', { action: 'IMPORT_CHUNK', importId, index: i, rows: rows.slice(i * chunkRows, (i + 1) * chunkRows) });
     onProgress(Math.min(rows.length, (i + 1) * chunkRows));

@@ -4,7 +4,12 @@
 import { adminDb } from './admin.js';
 import { applyCorrections, readConnectRows, type ConnectTicket, type CorrectionSet } from '../../src/domain/connect/connectTickets.js';
 import { buildReferentiel, type CentroidsDoc, type VotesDoc, type ZoneRule } from '../../src/domain/connect/referentiel.js';
-import type { Referentiel } from '../../src/domain/connect/sectorRules.js';
+import { activity, type Referentiel } from '../../src/domain/connect/sectorRules.js';
+
+/** Each dashboard has its own Connect import: SAV (Tableau de bord SAV) or NA (Tableau de bord NA). */
+export type ImportActivite = 'SAV' | 'NA';
+export const rowActivite = (r: Record<string, string>): ImportActivite => (activity(r['Type']) === 'SAV' ? 'SAV' : 'NA');
+export const latestKey = (a: ImportActivite) => (a === 'SAV' ? 'latestSavImportId' : 'latestNaImportId');
 
 export interface ConnectImport {
   id: string;
@@ -18,6 +23,8 @@ export interface ConnectImport {
   periodFrom: string | null;
   periodTo: string | null;
   votesAdded?: number;
+  /** Activity of the rows kept; absent for the imports made before the split (SAV and NA together) */
+  activite?: ImportActivite;
 }
 
 /** sectorCorrections/{id}: reassignment or "hors zone" of a ticket or of a whole quartier. History is kept. */
@@ -47,7 +54,7 @@ export const stateDoc = () => db().collection('connectReferentiel').doc('state')
 
 // Warm function instances keep the heavy data between calls (refreshed when it changes)
 let refCache: { at: number; ref: Referentiel } | null = null;
-let rowsCache: { importId: string; rows: Record<string, string>[] } | null = null;
+const rowsCache = new Map<string, Record<string, string>[]>();
 
 export function invalidateReferentiel() {
   refCache = null;
@@ -66,14 +73,21 @@ export async function loadReferentiel(): Promise<Referentiel> {
   return ref;
 }
 
-export async function latestImport(): Promise<{ meta: ConnectImport; rows: Record<string, string>[] } | null> {
+/**
+ * Latest import of an activity, its rows restricted to that activity. Until a separate import is made,
+ * the former common import (SAV and NA together) is used.
+ */
+export async function latestImport(activite: ImportActivite): Promise<{ meta: ConnectImport; rows: Record<string, string>[] } | null> {
   const state = await stateDoc().get();
-  const id = state.get('latestImportId') as string | undefined;
+  const id = (state.get(latestKey(activite)) ?? state.get('latestImportId')) as string | undefined;
   if (!id) return null;
   const meta = (await importsCol().doc(id).get()).data() as ConnectImport | undefined;
   if (!meta || meta.status !== 'ready') return null;
-  if (rowsCache?.importId !== id) rowsCache = { importId: id, rows: await loadRows(id) };
-  return { meta, rows: rowsCache.rows };
+  if (!rowsCache.has(id)) {
+    if (rowsCache.size > 4) rowsCache.clear();
+    rowsCache.set(id, await loadRows(id));
+  }
+  return { meta, rows: rowsCache.get(id)!.filter(r => rowActivite(r) === activite) };
 }
 
 export async function loadRows(importId: string): Promise<Record<string, string>[]> {
@@ -91,8 +105,15 @@ export async function activeCorrections(): Promise<{ list: SectorCorrection[]; s
   return { list, set };
 }
 
-export async function classifiedTickets(): Promise<{ meta: ConnectImport | null; tickets: ConnectTicket[]; corrections: SectorCorrection[] }> {
-  const [imp, ref, corr] = await Promise.all([latestImport(), loadReferentiel(), activeCorrections()]);
+/** Tickets of the latest import of an activity, true sector and corrections applied. */
+export async function classifiedTickets(activite: ImportActivite): Promise<{ meta: ConnectImport | null; tickets: ConnectTicket[]; corrections: SectorCorrection[] }> {
+  const [imp, ref, corr] = await Promise.all([latestImport(activite), loadReferentiel(), activeCorrections()]);
   if (!imp) return { meta: null, tickets: [], corrections: corr.list };
   return { meta: imp.meta, tickets: applyCorrections(readConnectRows(imp.rows, ref), corr.set), corrections: corr.list };
+}
+
+/** SAV and NA tickets of the latest imports (a quartier correction applies to both). */
+export async function allClassifiedTickets(): Promise<ConnectTicket[]> {
+  const [sav, na] = await Promise.all([classifiedTickets('SAV'), classifiedTickets('NA')]);
+  return [...sav.tickets, ...na.tickets];
 }
