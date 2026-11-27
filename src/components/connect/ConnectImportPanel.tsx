@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { connectImport } from '../../services/api';
 import { missingConnectColumns } from '../../domain/connect/connectTickets';
+import { connectWorkbookRows } from '../../domain/connect/connectFormat';
 import { activity } from '../../domain/connect/sectorRules';
 import { CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
 
@@ -26,7 +27,9 @@ export const ConnectImportPanel: React.FC<{ activite: 'SAV' | 'NA'; current: Imp
     setDone(null);
     try {
       const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false });
-      const all = XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+      // Old export: one sheet; new export (2026-11-27): sheets "RACC" and "SAV", read together
+      const all = connectWorkbookRows(wb.SheetNames.map(n => XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets[n], { defval: '', raw: false })))
+        .filter(r => String(r['Réf commande'] ?? '').trim() || String(r['Adresse'] ?? '').trim());
       const missing = missingConnectColumns(all.length ? Object.keys(all[0]) : []);
       if (!all.length || missing.length) throw new Error(`Ce fichier ne ressemble pas à un export Connect : colonnes manquantes (${missing.join(', ') || 'aucune ligne'}).`);
       // Only the rows of this dashboard's activity

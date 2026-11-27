@@ -6,6 +6,7 @@ import {
   activity, assignSector, labelSector, locate, parseAddress, zoneKey,
   type Assignment, type Location, type Referentiel,
 } from './sectorRules.js';
+import { CONNECT_FORMAT_KEY } from './connectFormat.js';
 
 export type Etat = 'en cours' | 'litige' | 'clos';
 
@@ -90,11 +91,20 @@ export function parseGps(value: unknown): { lat: number; lng: number } | null {
  * - clos: closed, finished, cancelled, intervention finished (OK);
  * - en cours: everything else (new, in progress, planned, waiting for qualification, PBC…).
  */
-export function etatOf(statut: string): Etat {
+export function etatOf(statut: string, newFormat?: { etape?: string; refus?: string }): Etat {
   // "Traitement PBC en Cours" (point bloquant: PCO saturé / absent, GC…) is a litige too: manager's
   // decision of 2026-11-25 (SPEC.md §2 had it in "en cours"; it only concerns NA tickets)
-  if (/nok|suspendu|gel[ée]e|traitement pbc/i.test(statut)) return 'litige';
+  if (/nok|suspendu|gel[ée]e|traitement pbc|wimtech - sus\b/i.test(statut)) return 'litige';
   if (/^(clos|termin|annul|intervention termin)/i.test(statut.trim())) return 'clos';
+  if (newFormat) {
+    // Format of 2026-11-27: "Envoyé à WimTech - MES / REJ / traité" and "Mise en service technique faite"
+    // are finished (old Terminée / Annulée / Clos)…
+    if (/wimtech - (mes|rej|trait)|^mise en service/i.test(statut)) return 'clos';
+    // …and "En cours" no longer says NOK / PBC: the step does (old "Intervention Terminée NOK",
+    // "Traitement IAM Qualification NOK", "Traitement PBC en Cours"), or a refusal of qualification
+    if (/^traitement|pbc|point bloq/i.test(newFormat.etape ?? '')) return 'litige';
+    if (/^qualification/i.test(newFormat.etape ?? '') && newFormat.refus) return 'litige';
+  }
   return 'en cours';
 }
 
@@ -123,7 +133,8 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       type: String(r['Type'] ?? ''),
       activite: activity(r['Type']),
       statut,
-      etat: savInterventionClosed(activity(r['Type']), r["État de l'intervention"]) ? 'clos' : etatOf(statut),
+      etat: savInterventionClosed(activity(r['Type']), r["État de l'intervention"]) ? 'clos'
+        : etatOf(statut, r[CONNECT_FORMAT_KEY] ? { etape: r['Étape en cours'], refus: r['Motif du refus de qualification'] } : undefined),
       etape: String(r['Étape en cours'] ?? ''),
       attenteChez: String(r['En attente chez'] ?? ''),
       attenteJours: r['En attente depuis (jours)'] === '' || Number.isNaN(days) ? null : days,
