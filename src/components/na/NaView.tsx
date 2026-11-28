@@ -4,7 +4,7 @@ import type { User } from '../../types';
 import { naDashboard, naPost } from '../../services/api';
 import type { NaDashboard, NaRow } from '../../domain/na/payload';
 import {
-  LITIGE_ALERT_STATES, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, type LitigeState, type NaStage,
+  LITIGE_ACTION_LABELS, LITIGE_ALERT_STATES, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, type LitigeState, type NaStage,
 } from '../../domain/na/naFollowUp';
 import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
 import { sectorColor } from '../../domain/connect/colors';
@@ -121,6 +121,44 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
     setTimeout(() => document.getElementById('na-liste')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
   const current = open ? allRows.find(r => r.ref === open) ?? null : null;
+
+  // The list as filtered on screen (same as the SAV dashboard's "Exporter")
+  const filterLabel = [
+    filter.etat === 'en cours' ? 'instance' : filter.etat === 'litige' ? 'litiges' : 'tous',
+    reseau || filter.reseau,
+    filter.secteur === '__none' ? 'non classés' : filter.secteur ?? (filter.dc ? DC_LABELS[filter.dc] : null),
+    filter.stage && NA_STAGE_LABELS[filter.stage],
+    filter.litige && (filter.litige === 'alerte' ? 'litiges en alerte' : LITIGE_STATE_LABELS[filter.litige]),
+    filter.search && `recherche ${filter.search}`,
+  ].filter(Boolean).join(' · ');
+  const exportList = () => {
+    const out = listed.map(({ r, h }) => ({
+      'Réf': r.ref,
+      'DC': r.dc,
+      'Secteur': r.secteur ?? 'Non classé',
+      'Réseau': r.reseau,
+      'Opérateur': r.operateur,
+      'Reçu le (Connect)': r.dateReception,
+      'Âge (jours)': h == null ? '' : Math.floor(h / 24),
+      'Statut Connect': r.statut,
+      'Étape Connect': r.etape,
+      'État': r.etat === 'litige' ? 'Litige' : 'Instance',
+      'Suivi': r.etat === 'litige' ? LITIGE_STATE_LABELS[r.litigeState!] : NA_STAGE_LABELS[r.followUp.stage] + (r.recycled ? ' (recyclé)' : ''),
+      'Motif litige': r.etat === 'litige' ? r.motif : '',
+      'Action litige': r.followUp.litigeAction ? `${LITIGE_ACTION_LABELS[r.followUp.litigeAction.kind]}${r.followUp.litigeAction.comment ? ` : ${r.followUp.litigeAction.comment}` : ''}` : '',
+      'Équipe câblage': r.followUp.cablage?.name ?? '',
+      'Équipe réalisable': r.followUp.realisable?.name ?? '',
+      'RDV': r.followUp.rdvDate ?? '',
+      'Dernier commentaire': r.followUp.lastComment,
+      'Dernière mise à jour': r.followUp.updatedAt ? `${new Date(r.followUp.updatedAt).toLocaleString('fr-FR')} · ${r.followUp.updatedBy}` : 'jamais',
+      'SRO': r.sro,
+      'PCO': r.pco,
+      'Adresse': r.adresse,
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Tickets NA');
+    XLSX.writeFile(wb, `tickets-NA-${filterLabel.replace(/[^\p{L}\p{N}]+/gu, '_')}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 
   const runExport = async () => {
     if (!exportRange) return;
@@ -272,6 +310,12 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
             <Search className="w-3.5 h-3.5 text-slate-400" />
             <input value={filter.search} onChange={e => setFilter(f => ({ ...f, search: e.target.value }))} placeholder="Réf, adresse, équipe, motif…" className="flex-1 outline-none" />
           </label>
+          {listed.length > 0 && (
+            <button onClick={exportList} title={`Exporter les ${fmt(listed.length)} tickets de la liste (${filterLabel}) en Excel`}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold flex items-center gap-1.5 hover:bg-slate-50">
+              <Download className="w-3.5 h-3.5" /> Exporter
+            </button>
+          )}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs min-w-[1000px]">
