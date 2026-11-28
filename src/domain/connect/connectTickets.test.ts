@@ -14,10 +14,13 @@ const row = (extra: Record<string, string> = {}): Record<string, string> => ({
 });
 
 describe('état de suivi', () => {
-  it('Suspendu, Gelée, NOK et Traitement PBC sont en litige, jamais en cours', () => {
-    for (const s of ['Suspendu', 'Gelée', 'Intervention Terminée NOK', 'Traitement IAM Qualification NOK', 'Traitement Qualification NOK', 'Traitement PBC en Cours']) {
+  it('Suspendu, Gelée et NOK sont en litige, jamais en cours', () => {
+    for (const s of ['Suspendu', 'Gelée', 'Intervention Terminée NOK', 'Traitement IAM Qualification NOK', 'Traitement Qualification NOK']) {
       expect(etatOf(s)).toBe('litige');
     }
+  });
+  it('Traitement PBC (point bloquant) est en cours', () => {
+    expect(etatOf('Traitement PBC en Cours')).toBe('en cours');
   });
   it('SAV : intervention « Clôturée » dans Connect = ticket clos, quel que soit le statut (NA non concerné)', () => {
     const etat = (extra: Record<string, string>) => readConnectRows([row(extra)], ref)[0].etat;

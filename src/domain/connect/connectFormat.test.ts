@@ -51,8 +51,11 @@ describe('nouveau format Connect (27/11/2026, feuilles RACC et SAV)', () => {
     for (const s of ['Envoyé à WimTech - MES', 'Envoyé à WimTech - REJ', 'Annulé par WimTech', 'Annulé', 'Mise en service technique faite, non envoyée à WimTech'])
       expect(etat(racc({ 'État du dossier': s })).etat).toBe('clos');
     expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS' })).etat).toBe('litige');
-    for (const e of ['Traitement Echec Qualification', 'Traitement Intervention Echouée', 'Traitement PBC', 'Traitement de POINT BLOQUANT', 'Validation PBC Intervention'])
+    for (const e of ['Traitement Echec Qualification', 'Traitement Intervention Echouée', 'Traitement Echec Intervention'])
       expect(etat(racc({ 'Étape en cours': e, 'Date clôture intervention': '20/11/2026 10:00' })).etat).toBe('litige');
+    // Point bloquant / PBC: being handled, en cours
+    for (const e of ['Traitement PBC', 'Traitement de POINT BLOQUANT', 'Traitement de POINT BLOQUNAT', 'Validation PBC Intervention', 'Exécution Intervention PBC'])
+      expect(etat(racc({ 'Étape en cours': e, 'Date clôture intervention': '20/11/2026 10:00' })).etat).toBe('en cours');
     expect(etat(racc()).etat).toBe('en cours');
     const refus = etat(racc({ 'Motif du refus de qualification': 'Zone non couverte par le réseau fibre' }));
     expect(refus.etat).toBe('litige');

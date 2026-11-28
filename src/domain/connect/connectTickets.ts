@@ -89,20 +89,23 @@ export function parseGps(value: unknown): { lat: number; lng: number } | null {
  * Tracking state from the Connect status:
  * - litige: suspended, frozen ("Gelée") or failed (… NOK) — never "en cours";
  * - clos: closed, finished, cancelled, intervention finished (OK);
- * - en cours: everything else (new, in progress, planned, waiting for qualification, PBC…).
+ * - en cours: everything else (new, in progress, planned, waiting for qualification, point bloquant / PBC…).
  */
 export function etatOf(statut: string, newFormat?: { etape?: string; refus?: string }): Etat {
-  // "Traitement PBC en Cours" (point bloquant: PCO saturé / absent, GC…) is a litige too: manager's
-  // decision of 2026-11-25 (SPEC.md §2 had it in "en cours"; it only concerns NA tickets)
-  if (/nok|suspendu|gel[ée]e|traitement pbc|wimtech - sus\b/i.test(statut)) return 'litige';
+  // "Traitement PBC en Cours" (point bloquant: PCO saturé / absent, GC…) is being handled: en cours
+  // (manager's decision of 2026-11-28, back to SPEC.md §2; it was a litige from 2026-11-25)
+  if (/traitement pbc/i.test(statut)) return 'en cours';
+  if (/nok|suspendu|gel[ée]e|wimtech - sus\b/i.test(statut)) return 'litige';
   if (/^(clos|termin|annul|intervention termin)/i.test(statut.trim())) return 'clos';
   if (newFormat) {
     // Format of 2026-11-27: "Envoyé à WimTech - MES / REJ / traité" and "Mise en service technique faite"
     // are finished (old Terminée / Annulée / Clos)…
     if (/wimtech - (mes|rej|trait)|^mise en service/i.test(statut)) return 'clos';
     // …and "En cours" no longer says NOK / PBC: the step does (old "Intervention Terminée NOK",
-    // "Traitement IAM Qualification NOK", "Traitement PBC en Cours"), or a refusal of qualification
-    if (/^traitement|pbc|point bloq/i.test(newFormat.etape ?? '')) return 'litige';
+    // "Traitement IAM Qualification NOK"), or a refusal of qualification. Point bloquant / PBC steps are
+    // being handled: en cours (manager's decision of 2026-11-28)
+    if (/pbc|point bloq/i.test(newFormat.etape ?? '')) return 'en cours';
+    if (/^traitement/i.test(newFormat.etape ?? '')) return 'litige';
     if (/^qualification/i.test(newFormat.etape ?? '') && newFormat.refus) return 'litige';
   }
   return 'en cours';
