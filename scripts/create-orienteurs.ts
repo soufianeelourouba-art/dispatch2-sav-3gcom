@@ -2,7 +2,12 @@
 // (sheet Feuil2): sign-in account + profile with sectors, activities (SAV / NA) and phone. Each account
 // gets a default password, written to the credentials file given (never to the repository).
 // The CIN is not stored. Existing accounts (same e-mail) are updated and get the default password.
+// Every account must choose its own password at its first sign-in.
 //   FIREBASE_ENV=test npx jiti scripts/create-orienteurs.ts <fichier.xlsx> <credentials.csv> [--apply]
+// Options:
+//   --na-only                      only the orienteurs following NA, and they see NA only (NA start)
+//   --add-sector=<e-mail>:<secteur> one more Connect sector for an orienteur (repeatable),
+//                                  e.g. --add-sector=ms.3gcom@gmail.com:Haddaouia
 import { writeFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import * as XLSX from 'xlsx';
@@ -13,6 +18,12 @@ import type { Sector, User } from '../src/types/index.ts';
 
 const [file, credentialsFile] = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const apply = process.argv.includes('--apply');
+const naOnly = process.argv.includes('--na-only');
+const addSectors = new Map<string, string[]>();
+for (const a of process.argv.filter(x => x.startsWith('--add-sector='))) {
+  const [email, sector] = a.slice('--add-sector='.length).split(':');
+  addSectors.set(email.trim().toLowerCase(), [...(addSectors.get(email.trim().toLowerCase()) ?? []), sector.trim()]);
+}
 if (!file || !credentialsFile) throw new Error('Usage : create-orienteurs.ts <fichier.xlsx> <credentials.csv> [--apply]');
 
 // Sector column of the file → Connect sector names (the app's sectors carry them in connectName)
@@ -48,9 +59,11 @@ for (const r of rows) {
   if (!email) continue;
   const name = `${cap(String(r['Prénom']))} ${cap(String(r['Nom']))}`;
   const phone = String(r['Numéro de téléphone'] ?? '').trim();
-  const activites = activitesOf(String(r['Scope'] ?? ''));
+  const fileActivites = activitesOf(String(r['Scope'] ?? ''));
+  if (naOnly && !fileActivites.includes('NA')) { console.log(`IGNORÉ       ${name.padEnd(24)} ${email.padEnd(30)} (SAV seul)`); continue; }
+  const activites: ('SAV' | 'NA')[] = naOnly ? ['NA'] : fileActivites;
   const sectorLabel = String(r['Secteur'] ?? '').trim().toUpperCase();
-  const connectNames = SECTORS[sectorLabel];
+  const connectNames = SECTORS[sectorLabel] && [...SECTORS[sectorLabel], ...(addSectors.get(email) ?? [])];
   const sectorIds = (connectNames ?? []).map(n => sectors.find(s => s.connectName === n)?.id).filter((x): x is string => !!x);
   if (!connectNames || sectorIds.length !== connectNames.length || !activites.length) {
     problems++;
@@ -77,6 +90,7 @@ for (const r of rows) {
     id: uid, username: email, email, name, role: 'DISPATCHER',
     sectorId: sectorIds[0], sectorIds, activites, phone,
     createdAt: previous?.createdAt ?? new Date().toISOString(),
+    mustChangePassword: true,
   };
   await db.collection('users').doc(uid).set(profile);
 }
