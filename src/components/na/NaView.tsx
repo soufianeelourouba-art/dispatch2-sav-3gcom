@@ -94,7 +94,9 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
   const [reseau, setReseau] = useState<Reseau>('');
   const allRows = data?.rows ?? [];
   const rows = useMemo(() => allRows.filter(r => inReseau(r, reseau)), [allRows, reseau]);
+  // Manager: read-only, except the sectors he follows himself (data.editable)
   const readOnly = !!data?.isManager;
+  const rowReadOnly = (r: NaRow) => !!data?.editable && !(r.secteur && data.editable.includes(r.secteur));
   const total = useMemo(() => stats(rows), [rows]);
   const dcs = useMemo(() => {
     const known = Object.keys(DC_SECTORS);
@@ -366,7 +368,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
                   </td>
                   <td className="px-2 text-slate-700">{[r.followUp.cablage && `Câbl. ${r.followUp.cablage.name}`, r.followUp.realisable && `Réal. ${r.followUp.realisable.name}`].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-2 text-slate-500">{r.followUp.updatedAt ? `${new Date(r.followUp.updatedAt).toLocaleDateString('fr-FR')} · ${r.followUp.updatedBy}` : 'jamais'}</td>
-                  <td className="px-2 text-right"><span className="px-2.5 py-1 rounded-lg bg-brand-navy-900 text-white font-bold">{readOnly ? 'Voir' : 'Suivre'}</span></td>
+                  <td className="px-2 text-right"><span className="px-2.5 py-1 rounded-lg bg-brand-navy-900 text-white font-bold">{rowReadOnly(r) ? 'Voir' : 'Suivre'}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -381,7 +383,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
       </section>
 
       {current && data && (
-        <NaTicketDrawer row={current} technicians={data.technicians} readOnly={readOnly} onClose={() => setOpen(null)}
+        <NaTicketDrawer row={current} technicians={data.technicians} readOnly={rowReadOnly(current)} onClose={() => setOpen(null)}
           onSaved={async () => { await load(); }} />
       )}
       </>}

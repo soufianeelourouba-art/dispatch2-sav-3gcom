@@ -59,6 +59,20 @@ try {
   check('Manager complet : tickets SAV lisibles', (await firestoreRead(full.h, 'tickets')) === 200);
   check('Manager complet : tableau de bord SAV', (await call(connect, 'GET', full.h)).status === 200);
 
+  // Manager NA who also follows a sector as orienteur: fills in that sector, read-only elsewhere
+  const nubd = (await db.collection('sectors').where('connectName', '==', 'Nations Unies/Bandoeng').get()).docs[0];
+  await db.collection('users').doc(mgrNa.uid).update({ sectorIds: [nubd.id], sectorId: nubd.id });
+  const d2 = await call(na, 'GET', mgrNa.h);
+  check('Manager NA + secteur : saisie ouverte sur Nations Unies/Bandoeng seulement', JSON.stringify(d2.body.editable) === '["Nations Unies/Bandoeng"]' && d2.body.rows.length === d.body.rows.length, d2.body.editable);
+  const own = d2.body.rows.find((r: any) => r.secteur === 'Nations Unies/Bandoeng' && r.followUp.stage !== 'nf');
+  const elsewhere = d2.body.rows.find((r: any) => r.secteur && r.secteur !== 'Nations Unies/Bandoeng');
+  check('Saisie refusée sur un autre secteur', (await call(na, 'POST', mgrNa.h, { action: 'PROGRESS', ref: elsewhere.ref, stage: 'tirage' })).status === 403);
+  const before = (await db.collection('naFollowUps').doc(own.ref).get()).data();
+  const bl = await call(na, 'POST', mgrNa.h, { action: 'BLOCAGE', ref: own.ref, categorie: 'commercial', motif: 'injoignable' });
+  check('Saisie acceptée sur son secteur (point bloquant)', bl.status === 200, bl.body);
+  if (before) await db.collection('naFollowUps').doc(own.ref).set(before); else await db.collection('naFollowUps').doc(own.ref).delete();
+  check('Le manager complet reste en lecture seule', (await call(na, 'POST', full.h, { action: 'BLOCAGE', ref: own.ref, categorie: 'commercial', motif: 'injoignable' })).status === 403);
+
   // New account: must choose its own password
   const email = `e2e-mgr-${randomBytes(6).toString('hex')}@example.invalid`;
   const created = await call(accounts, 'POST', full.h, { action: 'CREATE', name: 'E2E Nouveau', email, password: 'Defaut-123', role: 'DISPATCHER', sectorIds: [], activites: ['NA'] });

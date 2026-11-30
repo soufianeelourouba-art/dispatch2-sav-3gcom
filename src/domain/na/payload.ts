@@ -44,5 +44,10 @@ export interface NaDashboard {
   technicians: NaTechnician[];
   sectorContacts: Record<string, string[]>;
   scope: string[] | null;
+  /**
+   * Sectors whose tickets this account fills in. Orienteur: null (all the tickets he sees). Manager: his own
+   * sectors, if any (a manager NA who also follows a sector as orienteur); the rest is read-only.
+   */
+  editable: string[] | null;
   isManager: boolean;
 }

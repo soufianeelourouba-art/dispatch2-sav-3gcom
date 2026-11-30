@@ -35,7 +35,7 @@ async function context(user: User) {
   const [sectorsSnap, techSnap, usersSnap] = await Promise.all([
     db.collection('sectors').get(),
     db.collection('technicians').get(),
-    db.collection('users').where('role', '==', 'DISPATCHER').get(),
+    db.collection('users').get(),
   ]);
   const sectors = sectorsSnap.docs.map(d => ({ ...(d.data() as Sector), id: d.id }));
   const scope = user.role === 'MANAGER' ? null : sectors.filter(s => (user.sectorIds || []).includes(s.id) && s.connectName).map(s => s.connectName!);
@@ -47,12 +47,15 @@ async function context(user: User) {
     .filter(t => scope === null || (t.connectName && scope.includes(t.connectName)));
   const sectorContacts: Record<string, string[]> = {};
   const orienteurs: { name: string; secteurs: string[] }[] = [];
-  for (const u of usersSnap.docs.map(d => d.data() as User)) {
+  // Everyone who follows sectors: the orienteurs, and a manager who also follows one
+  for (const u of usersSnap.docs.map(d => d.data() as User).filter(x => x.role === 'DISPATCHER' || (x.sectorIds ?? []).length > 0)) {
     const secteurs = (u.sectorIds || []).map(id => connectNameOf.get(id)).filter((x): x is string => !!x);
     for (const name of secteurs) (sectorContacts[name] ??= []).push(u.name);
     orienteurs.push({ name: u.name, secteurs });
   }
-  return { scope, technicians, sectorContacts, orienteurs };
+  // Sectors this account fills in (a manager: only his own sectors, the rest is read-only)
+  const editable = user.role === 'MANAGER' ? sectors.filter(s => (user.sectorIds || []).includes(s.id) && s.connectName).map(s => s.connectName!) : null;
+  return { scope, editable, technicians, sectorContacts, orienteurs };
 }
 
 const isNa = (t: ConnectTicket) => t.activite === 'Production';
@@ -91,6 +94,7 @@ async function dashboard(user: User): Promise<NaDashboard> {
     technicians: ctx.technicians,
     sectorContacts: ctx.sectorContacts,
     scope: ctx.scope,
+    editable: ctx.editable,
     isManager: user.role === 'MANAGER',
   };
 }
@@ -101,6 +105,7 @@ async function ticketFor(user: User, ref: string) {
   const t = tickets.find(x => x.ref === ref);
   if (!t || !isNa(t)) throw new HttpError(404, 'Ticket NA introuvable dans le dernier export Connect.');
   if (ctx.scope !== null && !(t.secteur && ctx.scope.includes(t.secteur))) throw new HttpError(403, 'Ce ticket n’est pas dans vos secteurs.');
+  if (ctx.editable !== null && !(t.secteur && ctx.editable.includes(t.secteur))) throw new HttpError(403, 'Lecture seule : ce ticket n’est pas dans les secteurs que vous suivez.');
   return { t, ctx };
 }
 
