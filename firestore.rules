@@ -2,7 +2,8 @@ rules_version = '2';
 
 // 3GCOM Dispatch SAV — server-side access control.
 // Every account needs a profile document users/{uid} (role + sectorIds), written by a manager.
-// MANAGER: full access. DISPATCHER (orienteur): only the data of its assigned sectors.
+// MANAGER: full access (a manager limited to NA, "manager NA", has none: he works through the API).
+// DISPATCHER (orienteur): only the data of its assigned sectors.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -19,12 +20,12 @@ service cloud.firestore {
       return get(profilePath()).data;
     }
     function isManager() {
-      return hasProfile() && profile().role == 'MANAGER';
+      return hasProfile() && profile().role == 'MANAGER' && followsSav();
     }
     function isDispatcher() {
       return hasProfile() && profile().role == 'DISPATCHER';
     }
-    // Orienteur following the SAV activity (accounts created before the field: SAV and NA)
+    // Account following the SAV activity (accounts created before the field: SAV and NA)
     function followsSav() {
       return profile().get('activites', ['SAV', 'NA']).hasAny(['SAV']);
     }

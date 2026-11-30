@@ -212,6 +212,11 @@ class AppStateStore {
     const withSla = (items: Ticket[]) =>
       items.map(t => ({ ...t, ...computeTicketSLA(t.registeredAt) }));
 
+    // "Manager NA": the NA dashboard only, served by the API (no SAV data, no accounts)
+    if (profile.role === 'MANAGER' && !canSee(profile, 'SAV')) {
+      this.users = [profile];
+      return;
+    }
     if (profile.role === 'MANAGER') {
       this.listen<User>(collection(db, 'users'), items => (this.users = items), 'comptes');
       this.listen<Technician>(collection(db, 'technicians'), items => (this.technicians = items), 'techniciens');

@@ -39,6 +39,11 @@ export function createStaffAccount(data: { name: string; email: string; password
   return authedPost<{ user: User }>('/api/accounts', { action: 'CREATE', ...data });
 }
 
+// Any account: its own new password (first sign-in, or from the menu)
+export function changeOwnPassword(password: string) {
+  return authedPost<{ ok: true }>('/api/accounts', { action: 'CHANGE_PASSWORD', password });
+}
+
 export function deleteStaffAccount(userId: string) {
   return authedPost<{ ok: true }>('/api/accounts', { action: 'DELETE', userId });
 }

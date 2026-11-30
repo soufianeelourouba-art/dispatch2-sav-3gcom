@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { SumCheckResult, User, canSee } from '../../types';
 import { store } from '../../services/storage';
 import {
-  AlertTriangle, CheckCircle2, FileSpreadsheet, LayoutDashboard, LogOut, Menu, Network,
+  AlertTriangle, CheckCircle2, FileSpreadsheet, KeyRound, LayoutDashboard, LogOut, Menu, Network,
   Radio, Send, Users, Wallet, Layers, X, GitCompareArrows, Cable, type LucideIcon,
 } from 'lucide-react';
 
@@ -34,6 +34,8 @@ export function navItems(user: User, sumCheck: SumCheckResult): NavItem[] {
     ];
     return items.filter(i => i.show).map(({ show, ...i }) => i);
   }
+  // "Manager NA": the NA dashboard only
+  if (!canSee(user, 'SAV')) return [{ id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Pilotage', primary: true }];
   return [
     { id: 'connect', label: 'Tableau de bord SAV', icon: GitCompareArrows, group: 'Pilotage', primary: true },
     { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Pilotage', primary: true },
@@ -56,10 +58,11 @@ interface AppShellProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   onLogout: () => void;
+  onChangePassword: () => void;
   children: React.ReactNode;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ currentUser, sumCheck, activeTab, onTabChange, onLogout, children }) => {
+export const AppShell: React.FC<AppShellProps> = ({ currentUser, sumCheck, activeTab, onTabChange, onLogout, onChangePassword, children }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const items = navItems(currentUser, sumCheck);
   const writeErrors = store.getWriteErrors();
@@ -67,7 +70,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentUser, sumCheck, activ
   const sectors = store.getSectors(currentUser);
   const scopeLabel = currentUser.role === 'DISPATCHER'
     ? sectors.length > 1 ? `${sectors.length} secteurs` : sectors[0]?.name || 'Secteur'
-    : 'Direction SAV';
+    : canSee(currentUser, 'SAV') ? 'Direction SAV' : 'Direction NA';
 
   useEffect(() => { setDrawerOpen(false); }, [activeTab]);
 
@@ -118,7 +121,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentUser, sumCheck, activ
         ))}
       </nav>
 
-      <EncoursWidget sumCheck={sumCheck} label={currentUser.role === 'DISPATCHER' ? 'Encours du jour' : 'Encours total'} />
+      {canSee(currentUser, 'SAV') && <EncoursWidget sumCheck={sumCheck} label={currentUser.role === 'DISPATCHER' ? 'Encours du jour' : 'Encours total'} />}
 
       <div className="p-3 border-t border-white/10 flex items-center gap-3 shrink-0">
         <div className="w-9 h-9 rounded-full bg-brand-orange-500 flex items-center justify-center font-bold text-sm uppercase shrink-0">
@@ -128,6 +131,9 @@ export const AppShell: React.FC<AppShellProps> = ({ currentUser, sumCheck, activ
           <div className="text-xs font-bold truncate">{currentUser.name}</div>
           <div className="text-[11px] text-white/50 truncate">{currentUser.role === 'DISPATCHER' ? 'Orienteur' : 'Manager'} · {scopeLabel}</div>
         </div>
+        <button onClick={onChangePassword} className="p-2 rounded-lg text-white/60 hover:text-white hover:bg-white/10" title="Changer mon mot de passe" aria-label="Changer mon mot de passe">
+          <KeyRound className="w-4 h-4" />
+        </button>
         <button onClick={onLogout} className="p-2 rounded-lg text-white/60 hover:text-white hover:bg-white/10" title="Se déconnecter" aria-label="Se déconnecter">
           <LogOut className="w-4 h-4" />
         </button>

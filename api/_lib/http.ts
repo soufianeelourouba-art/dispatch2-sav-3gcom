@@ -1,5 +1,5 @@
 import { adminAuth, adminDb } from './admin.js';
-import type { User } from '../../src/types/index.js';
+import { canSee, type User } from '../../src/types/index.js';
 
 export const json = (data: unknown, status = 200) => Response.json(data, { status });
 
@@ -20,7 +20,8 @@ export async function requireStaff(request: Request): Promise<User> {
 }
 
 export function canAccessSector(user: User, sectorId?: string | null): boolean {
-  if (user.role === 'MANAGER') return true;
+  // SAV tickets: the manager of the SAV activity sees every sector (a "manager NA" none)
+  if (user.role === 'MANAGER') return canSee(user, 'SAV');
   return !!sectorId && (user.sectorIds || []).includes(sectorId);
 }
 

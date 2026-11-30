@@ -136,6 +136,7 @@ async function importStart(user: User, body: any) {
   if (!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 50_000) throw new HttpError(400, 'Nombre de lignes invalide.');
   const activite: ImportActivite | null = body.activite === 'SAV' || body.activite === 'NA' ? body.activite : null;
   if (!activite) throw new HttpError(400, 'Activité de l’import manquante (SAV ou NA).');
+  if (!canSee(user, activite)) throw new HttpError(403, `Votre compte ne suit pas l’activité ${activite}.`);
   const id = `imp-${Date.now()}-${randomBytes(3).toString('hex')}`;
   const meta: ConnectImport = {
     id, filename: String(body.filename || 'export.xlsx').slice(0, 200), importedAt: new Date().toISOString(), importedBy: user.name,
@@ -299,8 +300,9 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const user = await requireStaff(request);
-    if (!canSee(user, 'SAV')) throw new HttpError(403, 'Votre compte ne suit pas l’activité SAV.');
     const body = await request.json().catch(() => ({}));
+    // Imports are checked against their own activity (SAV or NA); everything else is the SAV dashboard
+    if (!String(body.action ?? '').startsWith('IMPORT_') && !canSee(user, 'SAV')) throw new HttpError(403, 'Votre compte ne suit pas l’activité SAV.');
     switch (body.action) {
       case 'IMPORT_START': return json(await importStart(user, body));
       case 'IMPORT_CHUNK': return json(await importChunk(user, body));

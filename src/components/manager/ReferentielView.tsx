@@ -1251,7 +1251,7 @@ export const ReferentielView: React.FC = () => {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           u.role === 'MANAGER' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
                         }`}>
-                          {u.role === 'MANAGER' ? 'Manager National' : `Orienteur ${userActivites(u).join(' + ')}`}
+                          {u.role === 'MANAGER' ? (userActivites(u).length === 1 ? `Manager ${userActivites(u)[0]}` : 'Manager National') : `Orienteur ${userActivites(u).join(' + ')}`}
                         </span>
                       </td>
                       <td className="py-3 px-4">

@@ -17,6 +17,7 @@ import { TechnicianMobilePortal } from './components/technician/TechnicianMobile
 import { PrestationsView } from './components/prestations/PrestationsView';
 import { ConnectView } from './components/connect/ConnectView';
 import { NaView } from './components/na/NaView';
+import { ChangePasswordView } from './components/auth/ChangePasswordView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(store.getCurrentUser());
@@ -33,7 +34,7 @@ export default function App() {
       setCurrentUser(prev => {
         // Land on the role's home tab right after signing in
         if (next && (!prev || prev.role !== next.role)) {
-          setActiveTab(next.role === 'DISPATCHER' ? (canSee(next, 'SAV') ? 'dispatch' : 'na') : 'connect');
+          setActiveTab(!canSee(next, 'SAV') ? 'na' : next.role === 'DISPATCHER' ? 'dispatch' : 'connect');
         }
         return next;
       });
@@ -44,6 +45,8 @@ export default function App() {
     const unsubscribe = store.subscribe(handleStoreChange);
     return () => unsubscribe();
   }, []);
+
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   const handleLogout = () => {
     store.logout();
@@ -80,8 +83,15 @@ export default function App() {
 
   // An orienteur only reaches the screens of his activities (SAV, NA or both)
   // "Prestations" is for the manager only
-  const tabAllowed = (t: string) => currentUser.role !== 'DISPATCHER' || (t === 'prestations' ? false : t === 'na' ? canSee(currentUser, 'NA') : t === 'techniciens' ? true : canSee(currentUser, 'SAV'));
-  const tab = tabAllowed(activeTab) ? activeTab : canSee(currentUser, 'SAV') ? 'dispatch' : 'na';
+  const tabAllowed = (t: string) => currentUser.role === 'MANAGER'
+    ? canSee(currentUser, 'SAV') || t === 'na' // "manager NA": the NA dashboard only
+    : t === 'prestations' ? false : t === 'na' ? canSee(currentUser, 'NA') : t === 'techniciens' ? true : canSee(currentUser, 'SAV');
+  const tab = tabAllowed(activeTab) ? activeTab : !canSee(currentUser, 'SAV') ? 'na' : currentUser.role === 'MANAGER' ? 'connect' : 'dispatch';
+
+  // Default password given by the manager: choose one's own before anything else
+  if (currentUser.mustChangePassword) {
+    return <ChangePasswordView forced name={currentUser.name} onLogout={handleLogout} />;
+  }
 
   // Calculate sum check for the active scope
   // Orienteurs work on the day's set; the manager keeps the overall figures
@@ -94,7 +104,9 @@ export default function App() {
       activeTab={tab}
       onTabChange={t => setActiveTab(t)}
       onLogout={handleLogout}
+      onChangePassword={() => setPasswordOpen(true)}
     >
+      {passwordOpen && <ChangePasswordView forced={false} name={currentUser.name} onClose={() => setPasswordOpen(false)} onLogout={handleLogout} />}
 
         
         {/* Orienteur Scoped Views */}

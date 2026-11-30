@@ -26,15 +26,23 @@ export interface User {
   activeSectorId?: string; // Secteur actuellement sélectionné dans l'interface
   email?: string;
   createdAt?: string;
-  /** Orienteur: activities he follows (SAV, NA or both). Absent = both (accounts created before). */
+  /**
+   * Activities followed (SAV, NA or both). Absent = both (accounts created before). An orienteur sees only
+   * these screens; a manager limited to NA ("manager NA") sees only the NA dashboard.
+   */
   activites?: ('SAV' | 'NA')[];
   phone?: string;
+  /** Default password given by the manager: the user must choose his own at the next sign-in */
+  mustChangePassword?: boolean;
 }
 
-/** Activities a staff member can see: the manager sees everything. */
+/** Activities a staff member can see (no list: both). */
 export const userActivites = (u: Pick<User, 'role' | 'activites'> | null | undefined): ('SAV' | 'NA')[] =>
-  !u || u.role === 'MANAGER' || !u.activites?.length ? ['SAV', 'NA'] : u.activites;
+  !u || !u.activites?.length ? ['SAV', 'NA'] : u.activites;
 export const canSee = (u: Pick<User, 'role' | 'activites'> | null | undefined, a: 'SAV' | 'NA') => userActivites(u).includes(a);
+/** Manager of both activities: accounts, referential, SAV dispatch… (a "manager NA" is not). */
+export const isFullManager = (u: Pick<User, 'role' | 'activites'> | null | undefined) =>
+  u?.role === 'MANAGER' && canSee(u, 'SAV') && canSee(u, 'NA');
 
 // 3. Secteur Géographique (Appartient à une DC)
 export interface Sector {

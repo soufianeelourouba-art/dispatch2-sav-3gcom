@@ -1,3 +1,4 @@
+import { canSee } from '../src/types/index.js';
 // POST /api/telegram-setup — manager only. Checks the bot token configured on the server,
 // points the Telegram webhook to this deployment and publishes the bot's public username.
 import { adminDb } from './_lib/admin.js';
@@ -10,7 +11,7 @@ import type { Technician } from '../src/types/index.js';
 export async function POST(request: Request): Promise<Response> {
   try {
     const user = await requireStaff(request);
-    if (user.role !== 'MANAGER') throw new HttpError(403, 'Réservé aux managers');
+    if (user.role !== 'MANAGER' || !canSee(user, 'SAV')) throw new HttpError(403, 'Réservé aux managers');
     if (!process.env.TELEGRAM_BOT_TOKEN) {
       throw new HttpError(400, 'Le token du bot n\'est pas encore configuré dans Vercel (TELEGRAM_BOT_TOKEN).');
     }
