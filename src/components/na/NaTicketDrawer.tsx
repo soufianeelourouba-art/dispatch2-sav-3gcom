@@ -2,14 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { naPost } from '../../services/api';
 import type { NaRow, NaTechnician } from '../../domain/na/payload';
 import {
-  LITIGE_ACTION_LABELS, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
+  BLOCAGE_CATEGORIE_LABELS, BLOCAGE_MOTIFS, blocageLabel, LITIGE_ACTION_LABELS, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
   canTake,
-  type LitigeActionKind, type NaHistoryEntry, type NaStage,
+  type BlocageCategorie, type LitigeActionKind, type NaHistoryEntry, type NaStage,
 } from '../../domain/na/naFollowUp';
 import { LITIGE_CHIP } from './naStyles';
+import { DC_LABELS, DC_SECTORS } from '../../domain/connect/sectorRules';
+import { attenteText } from './naParts';
 import { NfWizard } from './NfWizard';
 import { Chip, NextButton, NfSummary } from './naParts';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Lock, X } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Clock, Lock, OctagonAlert, X } from 'lucide-react';
 
 const input = 'w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm bg-white';
 const stepIndex = (s: NaStage) => NA_STAGES.indexOf(s);
@@ -79,10 +81,13 @@ export const NaTicketDrawer: React.FC<{ row: NaRow; technicians: NaTechnician[];
 
             <div className="text-xs text-slate-600 bg-white border border-slate-200 rounded-xl p-3 space-y-1">
               <div>{row.adresse}</div>
-              <div>SRO <b>{row.sro || '—'}</b> · PCO <b>{row.pco || '—'}</b> · Étape Connect : {row.etape || '—'}{row.attenteJours != null ? ` · en attente depuis ${row.attenteJours} j` : ''}</div>
+              <div>SRO <b>{row.sro || '—'}</b> · PCO <b>{row.pco || '—'}</b> · Étape Connect : {row.etape || '—'}</div>
+              <div className="flex items-center gap-1.5 text-slate-900"><Clock className="w-3.5 h-3.5 text-amber-600" /><span>En attente depuis <b>{attenteText(row)}</b> (Connect)</span></div>
+              {row.secteurNote && <div className="flex items-center gap-1.5 text-violet-700"><ArrowRightLeft className="w-3.5 h-3.5" />{row.secteurNote}</div>}
             </div>
 
             {row.etat === 'litige' && <LitigeCard row={row} readOnly={readOnly} busy={busy} act={act} />}
+            {f.stage !== 'nf' && (!readOnly || f.blocage) && <BlocageCard row={row} readOnly={readOnly} busy={busy} act={act} />}
 
             {/* Timeline */}
             <ol className="relative space-y-3">
@@ -225,3 +230,107 @@ const LitigeCard: React.FC<{ row: NaRow; readOnly: boolean; busy: boolean; act: 
 };
 
 
+
+// ---------------------------------------------------------------- blocking point / wrong sector
+
+type BlocageChoice = BlocageCategorie | 'secteur';
+const CHOICES: { key: BlocageChoice; label: string }[] = [
+  { key: 'technique', label: 'Litige technique' },
+  { key: 'commercial', label: 'Litige commercial' },
+  { key: 'secteur', label: 'Pas dans mon secteur' },
+  { key: 'autre', label: 'Autre' },
+];
+
+/**
+ * The orienteur declares what blocks the ticket (technical, commercial, another reason) or sends it to the
+ * right sector. The manager sees the blocking point read-only.
+ */
+const BlocageCard: React.FC<{ row: NaRow; readOnly: boolean; busy: boolean; act: (b: Record<string, unknown>, done: string) => Promise<boolean> }> = ({ row, readOnly, busy, act }) => {
+  const b = row.followUp.blocage;
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<BlocageChoice | null>(null);
+  const [motif, setMotif] = useState('');
+  const [autre, setAutre] = useState('');
+  const [secteur, setSecteur] = useState('');
+  const [comment, setComment] = useState('');
+  const reset = () => { setOpen(false); setChoice(null); setMotif(''); setAutre(''); setSecteur(''); setComment(''); };
+  const valid = choice === 'secteur' ? !!secteur
+    : choice ? blocageLabel(choice, choice === 'autre' ? 'autre' : motif, autre) != null : false;
+  const save = async () => {
+    if (!choice) return;
+    const done = choice === 'secteur'
+      ? await act({ action: 'REORIENT', secteur, comment }, `Ticket envoyé au secteur ${secteur}.`)
+      : await act({ action: 'BLOCAGE', categorie: choice, motif: choice === 'autre' ? 'autre' : motif, autre, comment }, 'Point bloquant enregistré.');
+    if (done) reset();
+  };
+
+  return (
+    <section className={`rounded-xl border p-3 ${b ? 'bg-amber-50/70 border-amber-300' : 'bg-white border-slate-200'}`}>
+      <div className="flex items-center gap-2">
+        <OctagonAlert className={`w-4 h-4 ${b ? 'text-amber-600' : 'text-slate-400'}`} />
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex-1">Point bloquant</h4>
+        {!readOnly && !open && (
+          <button onClick={() => setOpen(true)} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold hover:bg-slate-50">
+            {b ? 'Modifier' : 'Signaler un blocage / mauvais secteur'}
+          </button>
+        )}
+      </div>
+      {b ? (
+        <div className="mt-2 text-xs">
+          <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-bold mr-1.5">{BLOCAGE_CATEGORIE_LABELS[b.categorie]}</span>
+          <b>{b.label}</b>{b.comment ? <> — {b.comment}</> : null}
+          <div className="text-slate-500 mt-1">{b.by}, {new Date(b.at).toLocaleString('fr-FR')}</div>
+          {!readOnly && !open && (
+            <button disabled={busy} onClick={() => void act({ action: 'BLOCAGE_LEVE', comment: '' }, 'Point bloquant levé.')}
+              className="mt-2 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-40">Blocage levé</button>
+          )}
+        </div>
+      ) : !open && <p className="mt-1 text-[11px] text-slate-500">Aucun blocage déclaré.</p>}
+
+      {open && (
+        <div className="mt-3 space-y-3 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {CHOICES.map(c => <Chip key={c.key} on={choice === c.key} onClick={() => { setChoice(c.key); setMotif(''); setAutre(''); }}>{c.label}</Chip>)}
+          </div>
+          {(choice === 'technique' || choice === 'commercial') && (
+            <div className="flex flex-wrap gap-1.5">
+              {BLOCAGE_MOTIFS[choice].map(m => <Chip key={m.key} on={motif === m.key} onClick={() => setMotif(m.key)}>{m.label}</Chip>)}
+              <Chip on={motif === 'autre'} onClick={() => setMotif('autre')}>Autre…</Chip>
+            </div>
+          )}
+          {(choice === 'autre' || motif === 'autre') && (
+            <input value={autre} onChange={e => setAutre(e.target.value)} className={input} placeholder="Motif (ce qui bloque le ticket)" maxLength={120} />
+          )}
+          {choice === 'secteur' && (
+            <div className="space-y-2">
+              <p className="text-slate-600">Le ticket sera envoyé au secteur choisi et sortira de votre liste. Ce choix est gardé même après un nouvel import Connect.</p>
+              {Object.entries(DC_SECTORS).map(([dc, list]) => (
+                <div key={dc}>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{DC_LABELS[dc] ?? dc}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map(name => (
+                      <Chip key={name} on={secteur === name} onClick={() => name !== row.secteur && setSecteur(name)}>
+                        {name}{name === row.secteur && <span className="opacity-60"> · actuel</span>}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {choice && (
+            <>
+              <textarea value={comment} onChange={e => setComment(e.target.value)} rows={2} className={input}
+                placeholder={choice === 'secteur' ? 'Commentaire (pourquoi ce secteur)' : 'Commentaire (détails, qui relancer…)'} />
+              <div className="flex items-center gap-2">
+                <NextButton disabled={busy || !valid} onClick={() => void save()}>{choice === 'secteur' ? `Envoyer au secteur ${secteur || '…'}` : 'Enregistrer le blocage'}</NextButton>
+                <button onClick={reset} className="text-slate-500 hover:text-slate-900 underline">Annuler</button>
+              </div>
+            </>
+          )}
+          {!choice && <button onClick={reset} className="text-slate-500 hover:text-slate-900 underline">Annuler</button>}
+        </div>
+      )}
+    </section>
+  );
+};

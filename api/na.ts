@@ -6,15 +6,21 @@
 //   PROGRESS { stage, comment, rdvDate? }
 //   NF { report }                          NF report (réalisable / sortie PCO), checked by nfErrors
 //   LITIGE_ACTION { kind, comment, dueDate? }
+//   BLOCAGE { categorie, motif, autre?, comment }   blocking point (technique / commercial / autre)
+//   BLOCAGE_LEVE { comment }               the blocking point is lifted
+//   REORIENT { secteur, comment }          wrong sector: the ticket goes to another declared sector, kept
+//                                          after every new Connect import (ticket sector correction)
 //   EXPORT { from, to } → { sheet }        NF typed between two dates, reception file layout
+import { randomBytes } from 'node:crypto';
 import { adminDb } from './_lib/admin.js';
 import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
-import { classifiedTickets } from './_lib/connect.js';
+import { activeCorrections, classifiedTickets, correctionsCol, type SectorCorrection } from './_lib/connect.js';
+import { DC_SECTORS } from '../src/domain/connect/sectorRules.js';
 import type { ConnectTicket } from '../src/domain/connect/connectTickets.js';
 import {
-  CABLE_CAPACITIES, LITIGE_ACTION_LABELS, MAX_HISTORY, NA_MANUAL_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
+  BLOCAGE_CATEGORIE_LABELS, CABLE_CAPACITIES, LITIGE_ACTION_LABELS, blocageLabel, MAX_HISTORY, NA_MANUAL_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
   canTake, emptyFollowUp, litigeMotif, litigeState, nfErrors, receptionSheet,
-  type CableLine, type CablePose, type GpsPoint, type LitigeActionKind, type NaFollowUp, type NaHistoryEntry, type NaStage, type NaTeam, type NfReport,
+  type BlocageCategorie, type CableLine, type CablePose, type GpsPoint, type LitigeActionKind, type NaFollowUp, type NaHistoryEntry, type NaStage, type NaTeam, type NfReport,
 } from '../src/domain/na/naFollowUp.js';
 import type { NaDashboard, NaRow, NaTechnician } from '../src/domain/na/payload.js';
 import { orienteurActivity, teamActivity } from '../src/domain/na/activity.js';
@@ -64,10 +70,11 @@ async function dashboard(user: User): Promise<NaDashboard> {
     .map(t => {
       const f = followUps.get(t.ref) ?? emptyFollowUp(t.ref);
       return {
-        ref: t.ref, dateReception: t.dateReception, statut: t.statut, etat: t.etat, etape: t.etape, attenteJours: t.attenteJours,
-        reseau: t.reseau, operateur: t.operateur, adresse: t.adresse, dc: t.dc, secteur: t.secteur, sro: t.sro, pco: t.pco,
+        ref: t.ref, dateReception: t.dateReception, statut: t.statut, etat: t.etat, etape: t.etape, attenteJours: t.attenteJours, attenteChez: t.attenteChez,
+        reseau: t.reseau, operateur: t.operateur, adresse: t.adresse, dc: t.dc, secteur: t.secteur, secteurNote: t.correction === 'ticket' ? t.methode : null,
+        sro: t.sro, pco: t.pco,
         motif: litigeMotif(t), gps: t.gps, loc: t.loc,
-        followUp: { ...f, history: f.history.slice(-30) },
+        followUp: { ...f, blocage: f.blocage ?? null, history: f.history.slice(-30) },
         litigeState: t.etat === 'litige' ? litigeState(f.litigeAction, now) : null,
         recycled: t.etat === 'en cours' && f.litigeAction?.kind === 'recyclage',
       };
@@ -198,6 +205,8 @@ async function post(user: User, body: any) {
         f.nf = report;
         f.nfAt = new Date().toISOString();
         f.stage = 'nf';
+        // Installed: whatever blocked the ticket is over
+        f.blocage = null;
         return `NF ${NF_TYPE_LABELS[report.type]} du ${report.date.split('-').reverse().join('/')}`;
       });
     }
@@ -214,9 +223,60 @@ async function post(user: User, body: any) {
         return `Litige (${litigeMotif(t)}) : ${LITIGE_ACTION_LABELS[kind]}${dueDate ? ` pour le ${dueDate.split('-').reverse().join('/')}` : ''} — ${comment}`;
       });
     }
+    case 'BLOCAGE': {
+      const categorie = body.categorie as BlocageCategorie;
+      if (!BLOCAGE_CATEGORIE_LABELS[categorie]) throw new HttpError(400, 'Choisissez le type de blocage (technique, commercial ou autre).');
+      const label = blocageLabel(categorie, str(body.motif, 40), str(body.autre, 120));
+      if (!label) throw new HttpError(400, categorie === 'autre' || body.motif === 'autre' ? 'Décrivez le motif (3 caractères minimum).' : 'Choisissez le motif.');
+      const comment = str(body.comment);
+      return update(user, ref, 'blocage', f => {
+        if (f.stage === 'nf') throw new HttpError(400, 'NF déjà saisi pour ce ticket.');
+        f.blocage = { categorie, motif: categorie === 'autre' ? 'autre' : str(body.motif, 40), label, comment, by: user.name, at: new Date().toISOString() };
+        return `Point bloquant — ${BLOCAGE_CATEGORIE_LABELS[categorie]} : ${label}${comment ? ` — ${comment}` : ''}`;
+      });
+    }
+    case 'BLOCAGE_LEVE': {
+      const comment = str(body.comment);
+      return update(user, ref, 'blocage', f => {
+        if (!f.blocage) throw new HttpError(400, 'Aucun point bloquant sur ce ticket.');
+        const was = f.blocage.label;
+        f.blocage = null;
+        return `Point bloquant levé (${was})${comment ? ` — ${comment}` : ''}`;
+      });
+    }
+    case 'REORIENT':
+      return reorient(user, t, body);
     default:
       throw new HttpError(400, 'Action inconnue.');
   }
+}
+
+/**
+ * Wrong sector: the ticket goes to another declared sector. Stored as a ticket sector correction (the same
+ * as "Réaffecter" in the SAV dashboard), so it is applied again after every new Connect import and shows in
+ * the "Corrections" list, where it can be cancelled.
+ */
+async function reorient(user: User, t: ConnectTicket, body: any) {
+  const secteur = str(body.secteur, 60);
+  const all = Object.values(DC_SECTORS).flat();
+  if (!all.includes(secteur)) throw new HttpError(400, 'Choisissez un secteur parmi les secteurs déclarés.');
+  if (secteur === t.secteur) throw new HttpError(400, `Le ticket est déjà dans le secteur ${secteur}.`);
+  const comment = str(body.comment);
+  const { list } = await activeCorrections();
+  const batch = adminDb().batch();
+  const now = new Date().toISOString();
+  for (const prev of list.filter(c => c.scope === 'ticket' && c.key === t.ref)) {
+    batch.update(correctionsCol().doc(prev.id), { active: false, cancelledAt: now, cancelledBy: user.name });
+  }
+  const id = `cor-${Date.now()}-${randomBytes(3).toString('hex')}`;
+  const entry: SectorCorrection = {
+    id, scope: 'ticket', key: t.ref, dc: t.dc, cible: secteur, libelle: t.ref, active: true, createdAt: now, authorId: user.id, authorName: user.name,
+    note: `Réorienté NA depuis ${t.secteur ?? 'non classé'}${comment ? ` : ${comment}` : ''}`,
+  };
+  batch.set(correctionsCol().doc(id), entry);
+  await batch.commit();
+  await update(user, t.ref, 'secteur', () => `Réorienté du secteur ${t.secteur ?? 'non classé'} vers ${secteur}${comment ? ` — ${comment}` : ''}`);
+  return { ok: true, secteur };
 }
 
 /** NF typed between two dates (NF date), in the reception file layout; closed Connect tickets included. */

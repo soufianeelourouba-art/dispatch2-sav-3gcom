@@ -30,7 +30,7 @@ export function navItems(user: User, sumCheck: SumCheckResult): NavItem[] {
       { id: 'na', label: 'Tableau de bord NA', icon: Cable, group: 'Opérations', primary: true, show: na },
       { id: 'import', label: 'Importer Excel', icon: FileSpreadsheet, group: 'Données', show: sav },
       { id: 'techniciens', label: sav && !na ? 'Mes techniciens' : na && !sav ? 'Mes équipes NA' : 'Mes techniciens et équipes', icon: Users, group: 'Équipe', show: true },
-      { id: 'prestations', label: 'Prestations', icon: Wallet, group: 'Équipe', primary: true, show: sav },
+      // "Prestations" (amounts by technician) is for the manager only (decision of 2026-11-30)
     ];
     return items.filter(i => i.show).map(({ show, ...i }) => i);
   }

@@ -79,7 +79,8 @@ export default function App() {
   }
 
   // An orienteur only reaches the screens of his activities (SAV, NA or both)
-  const tabAllowed = (t: string) => currentUser.role !== 'DISPATCHER' || (t === 'na' ? canSee(currentUser, 'NA') : t === 'techniciens' ? true : canSee(currentUser, 'SAV'));
+  // "Prestations" is for the manager only
+  const tabAllowed = (t: string) => currentUser.role !== 'DISPATCHER' || (t === 'prestations' ? false : t === 'na' ? canSee(currentUser, 'NA') : t === 'techniciens' ? true : canSee(currentUser, 'SAV'));
   const tab = tabAllowed(activeTab) ? activeTab : canSee(currentUser, 'SAV') ? 'dispatch' : 'na';
 
   // Calculate sum check for the active scope
@@ -132,10 +133,6 @@ export default function App() {
             )}
 
             {tab === 'na' && <NaView currentUser={currentUser} />}
-
-            {tab === 'prestations' && (
-              <PrestationsView currentUser={currentUser} onOpenTicketHistory={t => setInspectedTicket(t)} />
-            )}
 
             {tab === 'files' && (
               <SpecialQueuesView

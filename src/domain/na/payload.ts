@@ -12,11 +12,15 @@ export interface NaRow {
   etat: Etat;
   etape: string;
   attenteJours: number | null;
+  /** Connect: who the ticket waits for (Partenaire, Interne…) */
+  attenteChez: string;
   reseau: Operateur;
   operateur: string;
   adresse: string;
   dc: string;
   secteur: string | null;
+  /** The sector was changed by hand (réorientation, correction): how and when */
+  secteurNote: string | null;
   sro: string;
   pco: string;
   /** Litige reason given by IAM (debrief, OC reason…) */

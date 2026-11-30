@@ -24,7 +24,7 @@ export interface NaTeam { id: string; name: string }
 export interface NaHistoryEntry {
   at: string;
   by: string;
-  kind: 'equipes' | 'avancement' | 'nf' | 'litige';
+  kind: 'equipes' | 'avancement' | 'nf' | 'litige' | 'blocage' | 'secteur';
   text: string;
 }
 
@@ -222,6 +222,58 @@ export function litigeMotif(t: { debrief?: string; motifOC?: string; etape?: str
   return t.debrief || t.motifOC || (t.statut && /qualification nok/i.test(t.statut) ? 'Échec qualification' : '') || t.etape || 'Motif non renseigné';
 }
 
+// ---------------------------------------------------------------- blocking point declared by the orienteur
+
+/**
+ * What stops an instance ticket, declared by the orienteur in his daily follow-up (Connect may still show
+ * it "en cours"): technical (sortie PCO, GC…), commercial (client injoignable, refus, hors KMZ…) or another
+ * reason typed by hand. A wrong sector is not a blocking point: the ticket is sent to the right sector.
+ */
+export type BlocageCategorie = 'technique' | 'commercial' | 'autre';
+export const BLOCAGE_CATEGORIE_LABELS: Record<BlocageCategorie, string> = {
+  technique: 'Litige technique',
+  commercial: 'Litige commercial',
+  autre: 'Autre motif',
+};
+export const BLOCAGE_MOTIFS: Record<Exclude<BlocageCategorie, 'autre'>, { key: string; label: string }[]> = {
+  technique: [
+    { key: 'sortie_pco', label: 'Sortie PCO à réaliser' },
+    { key: 'gc', label: 'Problème GC (génie civil)' },
+    { key: 'pco_sature', label: 'PCO saturé' },
+    { key: 'pco_absent', label: 'PCO absent / introuvable' },
+    { key: 'splitter', label: 'Splitter saturé / défaut signal' },
+    { key: 'acces', label: 'Accès / passage câble impossible' },
+    { key: 'riverain', label: 'Opposition riverain / syndic' },
+  ],
+  commercial: [
+    { key: 'injoignable', label: 'Client injoignable' },
+    { key: 'refus', label: 'Client refuse l’installation' },
+    { key: 'hors_kmz', label: 'Hors KMZ (zone non couverte)' },
+    { key: 'report', label: 'Client reporte le RDV' },
+    { key: 'adresse', label: 'Adresse erronée' },
+  ],
+};
+
+export interface Blocage {
+  categorie: BlocageCategorie;
+  /** Key of BLOCAGE_MOTIFS, or 'autre' */
+  motif: string;
+  /** Text shown everywhere (label of the reason, or what the orienteur typed for "autre") */
+  label: string;
+  comment: string;
+  by: string;
+  at: string;
+}
+
+/** The reason picked, checked; null when invalid. */
+export function blocageLabel(categorie: string, motif: string, autre: string): string | null {
+  if (categorie === 'autre') return autre.trim().length >= 3 ? autre.trim().slice(0, 120) : null;
+  const list = BLOCAGE_MOTIFS[categorie as Exclude<BlocageCategorie, 'autre'>];
+  if (!list) return null;
+  if (motif === 'autre') return autre.trim().length >= 3 ? autre.trim().slice(0, 120) : null;
+  return list.find(m => m.key === motif)?.label ?? null;
+}
+
 // ---------------------------------------------------------------- follow-up document
 
 /** Firestore naFollowUps/{ref}: what the orienteurs typed for one Connect NA ticket. */
@@ -235,6 +287,8 @@ export interface NaFollowUp {
   nf: NfReport | null;
   nfAt: string | null;
   litigeAction: LitigeAction | null;
+  /** Blocking point declared by the orienteur (null: none, or lifted) */
+  blocage?: Blocage | null;
   history: NaHistoryEntry[];
   updatedAt: string;
   updatedBy: string;
@@ -242,7 +296,7 @@ export interface NaFollowUp {
 
 export const emptyFollowUp = (ref: string): NaFollowUp => ({
   ref, stage: 'non_affecte', cablage: null, realisable: null, rdvDate: null, lastComment: '', nf: null, nfAt: null,
-  litigeAction: null, history: [], updatedAt: '', updatedBy: '',
+  litigeAction: null, blocage: null, history: [], updatedAt: '', updatedBy: '',
 });
 
 export const MAX_HISTORY = 200;

@@ -20,3 +20,7 @@ export const Chip: React.FC<{ on: boolean; onClick: () => void; children: React.
 export const NextButton: React.FC<{ disabled?: boolean; onClick: () => void; children: React.ReactNode }> = ({ disabled, onClick, children }) => (
   <button type="button" disabled={disabled} onClick={onClick} className="px-4 py-2 rounded-lg bg-brand-navy-900 text-white text-sm font-bold disabled:opacity-40">{children}</button>
 );
+
+/** Connect "En attente depuis (jours)" and "En attente chez", e.g. "3 j · chez Partenaire". */
+export const attenteText = (r: { attenteJours: number | null; attenteChez: string }) =>
+  r.attenteJours == null ? '—' : `${r.attenteJours} j${r.attenteChez ? ` · chez ${r.attenteChez}` : ''}`;
