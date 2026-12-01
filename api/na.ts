@@ -31,6 +31,21 @@ const col = () => adminDb().collection('naFollowUps');
 // Ticket numbers become document ids: keep them safe
 const docId = (ref: string) => ref.trim().replace(/[/\\.#$[\]]/g, '_');
 
+/**
+ * NA teams of the orienteur's sectors, read fresh (he must see the team he just created). Uses the composite
+ * index technicians (activite, sectorIds) of firestore.indexes.json so that the SAV technicians of the sector
+ * are not read; until the index is ready, falls back to every technician of the sector.
+ */
+async function sectorTeams(ids: string[]) {
+  const col = adminDb().collection('technicians');
+  try {
+    return (await col.where('activite', '==', 'NA').where('sectorIds', 'array-contains-any', ids).get()).docs;
+  } catch (err: any) {
+    if (err?.code !== 9 && !/index/i.test(String(err?.message))) throw err;
+    return (await col.where('sectorIds', 'array-contains-any', ids).get()).docs;
+  }
+}
+
 async function context(user: User) {
   const db = adminDb();
   // Sectors and accounts are kept a few minutes (reads budget); the teams are always read fresh, and only
@@ -41,7 +56,7 @@ async function context(user: User) {
   const ownIds = (user.sectorIds || []).slice(0, 30);
   const techDocs = user.role === 'MANAGER'
     ? (await db.collection('technicians').where('activite', '==', 'NA').get()).docs
-    : ownIds.length ? (await db.collection('technicians').where('sectorIds', 'array-contains-any', ownIds).get()).docs : [];
+    : ownIds.length ? await sectorTeams(ownIds) : [];
   const technicians: NaTechnician[] = techDocs
     .map(d => ({ ...(d.data() as Technician), id: d.id }))
     .filter(t => t.activite === 'NA' && t.isActive)

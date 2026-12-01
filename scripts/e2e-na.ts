@@ -106,12 +106,12 @@ try {
     && row[h.indexOf('CHEF D\'EQUIPE')] === 'E2E Câblage + E2E Réalisable' && row[h.indexOf('TOTAL DE CABLE')] === 319 && row[h.indexOf('1CF11')] === 262
     && row[h.indexOf('1CF12')] === 57 && row[h.indexOf('3CF51')] === 1 && row[h.indexOf('CAPACITE (FO)')] === '16 / 64', { h, row });
 
-  (await import('../api/_lib/org.ts')).invalidateOrg(); // accounts created by the test, after the first call
+  (await import('../api/_lib/org.js')).invalidateOrg(); // accounts created by the test, after the first call
   const dash = await get(manager);
   const teamCab = dash.activity.teams.find((t: any) => t.id === cab.id);
   check('Avancement par équipe : le NF du jour et le câble sont crédités à l’équipe câblage', teamCab?.nfToday === 1 && teamCab?.cable30d === 319, teamCab);
   const me = dash.activity.orienteurs.find((o: any) => o.name === 'E2E DISPATCHER' && o.secteurs.includes(target.secteur));
-  check('Suivi des orienteurs (manager) : saisies du jour comptées', (me?.saisiesToday ?? 0) >= 3 && me?.nf7d === 1, me);
+  check('Suivi des orienteurs (manager) : saisies du jour comptées', (me?.saisiesToday ?? 0) >= 3 && me?.nf7d === 1, me ?? dash.activity.orienteurs.filter((o: any) => o.name.startsWith('E2E')).map((o: any) => [o.name, o.secteurs, o.saisiesToday]));
   check('Un orienteur ne voit pas le suivi des orienteurs', (await get(orienteur)).activity.orienteurs.length === 0);
 
   if (litige.length) {

@@ -2,16 +2,18 @@
 // Firestore reads (free plan: 50 000 a day). They are written from the screens (manager), rarely: a change
 // shows within ORG_TTL. Technicians are not cached here: an orienteur must see the team he just created.
 import { adminDb } from './admin.js';
-import type { Sector, User } from '../../src/types/index.js';
+import type { Sector, Technician, User } from '../../src/types/index.js';
 
 const ORG_TTL = 5 * 60_000;
 let sectors: { at: number; promise: Promise<Sector[]> } | null = null;
 let staff: { at: number; promise: Promise<User[]> } | null = null;
+let techs: { at: number; promise: Promise<Technician[]> } | null = null;
 
 /** After an account or sector change made through the API (and in tests). */
 export function invalidateOrg() {
   sectors = null;
   staff = null;
+  techs = null;
 }
 
 export function sectorsCached(): Promise<Sector[]> {
@@ -31,4 +33,14 @@ export function staffCached(): Promise<User[]> {
     staff = { at: Date.now(), promise };
   }
   return staff.promise;
+}
+
+/** Every technician (SAV dashboard: names only, a new one shows within ORG_TTL). */
+export function techniciansCached(): Promise<Technician[]> {
+  if (!techs || Date.now() - techs.at > ORG_TTL) {
+    const promise = adminDb().collection('technicians').get().then(s => s.docs.map(d => ({ ...(d.data() as Technician), id: d.id })));
+    promise.catch(() => { techs = null; });
+    techs = { at: Date.now(), promise };
+  }
+  return techs.promise;
 }

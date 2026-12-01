@@ -22,12 +22,13 @@ import { reconcile } from '../src/domain/connect/reconcile.js';
 import { DC_SECTORS, fold } from '../src/domain/connect/sectorRules.js';
 import type { ConnectDashboard, ConnectRow, GapRow } from '../src/domain/connect/payload.js';
 import { addressHash, loadPositions } from './_lib/positions.js';
+import { sectorsCached, staffCached, techniciansCached } from './_lib/org.js';
 import { canSee, type Sector, type Technician, type Ticket, type User } from '../src/types/index.js';
 
 const KEEP_IMPORTS = 3;
 
 async function sectorsAndScope(user: User) {
-  const sectors = (await adminDb().collection('sectors').get()).docs.map(d => ({ ...(d.data() as Sector), id: d.id }));
+  const sectors = await sectorsCached();
   const scope = user.role === 'MANAGER'
     ? null
     : sectors.filter(s => (user.sectorIds || []).includes(s.id) && s.connectName).map(s => s.connectName!);
@@ -40,15 +41,15 @@ const visible = (scope: string[] | null, ...names: (string | null | undefined)[]
 async function dashboard(user: User): Promise<ConnectDashboard> {
   const db = adminDb();
   const { sectors, scope } = await sectorsAndScope(user);
-  const [{ meta, tickets, corrections }, dispatchSnap, usersSnap, techSnap, positions] = await Promise.all([
+  const [{ meta, tickets, corrections }, dispatchSnap, staff, technicians, positions] = await Promise.all([
     classifiedTickets('SAV'),
     db.collection('tickets').get(),
-    db.collection('users').where('role', '==', 'DISPATCHER').get(),
-    db.collection('technicians').get(),
+    staffCached(),
+    techniciansCached(),
     loadPositions(),
   ]);
   const dispatch = dispatchSnap.docs.map(d => ({ ...(d.data() as Ticket), id: d.id }));
-  const techName = new Map(techSnap.docs.map(d => [d.id, (d.data() as Technician).fullName]));
+  const techName = new Map(technicians.map(t => [t.id, t.fullName]));
   const sectorById = new Map(sectors.map(s => [s.id, s]));
   // Imported operator tickets only: the "hors ticket" interventions created in the app are not in Connect
   const dispatchByRef = new Map(dispatch.filter(d => d.origin !== 'MANUAL').map(d => [d.ticketNumber.trim(), d]));
@@ -97,7 +98,7 @@ async function dashboard(user: User): Promise<ConnectDashboard> {
     });
 
   const sectorContacts: Record<string, string[]> = {};
-  for (const u of usersSnap.docs.map(d => d.data() as User)) {
+  for (const u of staff.filter(x => x.role === 'DISPATCHER')) {
     for (const id of u.sectorIds || []) {
       const name = sectorById.get(id)?.connectName;
       if (name) (sectorContacts[name] ??= []).push(u.name);

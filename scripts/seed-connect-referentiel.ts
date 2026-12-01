@@ -42,6 +42,8 @@ if (apply) {
     rules.slice(i, i + 400).forEach(r => batch.set(db.collection('zoneRules').doc(r.key), r));
     await batch.commit();
   }
+  // Copy of the rules in one document, read by the server (api/_lib/connect.ts zoneRules)
+  await db.collection('connectReferentiel').doc('rules').set({ rules, at: new Date().toISOString() });
   await db.collection('connectReferentiel').doc('votes').set(votes);
   await db.collection('connectReferentiel').doc('centroids').set(centroids);
   console.log(`\nÉcrit : ${rules.length} règles de quartier, votes (${ref.historyTickets} tickets d'historique), ${Object.keys(ref.centroids).length} centres.`);

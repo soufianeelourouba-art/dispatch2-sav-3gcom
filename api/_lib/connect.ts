@@ -96,16 +96,30 @@ export function invalidateReferentiel() {
   refCache = null;
 }
 
+/**
+ * The validated quartier rules (zoneRules/{key}), read from their copy in one document
+ * (connectReferentiel/rules: 1 read instead of one per rule). The copy is written by
+ * scripts/seed-connect-referentiel.ts, or here the first time it is missing.
+ */
+export const RULES_DOC = 'rules';
+async function zoneRules(): Promise<ZoneRule[]> {
+  const copy = await db().collection('connectReferentiel').doc(RULES_DOC).get();
+  if (copy.exists) return (copy.get('rules') as ZoneRule[] | undefined) ?? [];
+  const rules = (await db().collection('zoneRules').get()).docs.map(d => d.data() as ZoneRule);
+  await db().collection('connectReferentiel').doc(RULES_DOC).set({ rules, at: new Date().toISOString() });
+  return rules;
+}
+
 export async function loadReferentiel(): Promise<Referentiel> {
   const version = (await readState()).referentielVersion ?? 0;
   if (refCache && refCache.version === version && Date.now() - refCache.at < MAX_AGE) return refCache.ref;
   const [rules, votes, centroids] = await Promise.all([
-    db().collection('zoneRules').get(),
+    zoneRules(),
     db().collection('connectReferentiel').doc('votes').get(),
     db().collection('connectReferentiel').doc('centroids').get(),
   ]);
   if (!votes.exists || !centroids.exists) throw new Error('Référentiel Connect absent de la base.');
-  const ref = buildReferentiel(rules.docs.map(d => d.data() as ZoneRule), votes.data() as VotesDoc, centroids.data() as CentroidsDoc);
+  const ref = buildReferentiel(rules, votes.data() as VotesDoc, centroids.data() as CentroidsDoc);
   refCache = { at: Date.now(), version, ref };
   return ref;
 }

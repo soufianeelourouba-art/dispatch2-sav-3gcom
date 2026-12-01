@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "technicians",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "activite", "order": "ASCENDING" },
+        { "fieldPath": "sectorIds", "arrayConfig": "CONTAINS" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
