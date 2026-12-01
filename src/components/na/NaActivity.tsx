@@ -1,7 +1,7 @@
 import React from 'react';
 import type { NaRow } from '../../domain/na/payload';
 import type { OrienteurActivity, TeamActivity } from '../../domain/na/activity';
-import { LITIGE_ALERT_STATES, NA_STAGE_LABELS, type LitigeState, type NaStage } from '../../domain/na/naFollowUp';
+import { LITIGE_ALERT_STATES, NA_STAGE_LABELS, type LitigeState, type NaStage, naCategorie } from '../../domain/na/naFollowUp';
 import { sectorColor } from '../../domain/connect/colors';
 import { AlertTriangle } from 'lucide-react';
 
@@ -12,7 +12,7 @@ const since = (iso: string | null) => {
   return h < 1 ? 'il y a moins d’1 h' : h < 24 ? `il y a ${Math.round(h)} h` : `il y a ${Math.floor(h / 24)} j`;
 };
 type Reseau = '' | 'IAM' | 'Dégroupage';
-interface PickFilter { etat?: 'en cours' | 'litige' | 'tous'; stage?: NaStage | null; litige?: LitigeState | 'alerte' | null }
+interface PickFilter { etat?: 'en cours' | 'litige' | 'tous'; stage?: NaStage | null; litige?: LitigeState | 'alerte' | null; bloque?: boolean }
 
 /** IAM against unbundling (Inwi, Orange), side by side, whatever the network filter. */
 export const NetworkCompare: React.FC<{ rows: NaRow[]; onPick: (r: Reseau, f: PickFilter) => void }> = ({ rows, onPick }) => {
@@ -24,11 +24,12 @@ export const NetworkCompare: React.FC<{ rows: NaRow[]; onPick: (r: Reseau, f: Pi
     },
   ];
   const cols: { label: string; f: PickFilter; count: (rs: NaRow[]) => number; tone?: string }[] = [
-    { label: 'Instance', f: { etat: 'en cours' }, count: rs => rs.filter(r => r.etat === 'en cours').length },
-    { label: 'Non affectés', f: { etat: 'en cours', stage: 'non_affecte' }, count: rs => rs.filter(r => r.etat === 'en cours' && r.followUp.stage === 'non_affecte').length, tone: 'text-rose-600' },
-    { label: 'En cours terrain', f: { etat: 'en cours' }, count: rs => rs.filter(r => r.etat === 'en cours' && ['affecte', 'rdv', 'tirage', 'raccordement'].includes(r.followUp.stage)).length, tone: 'text-sky-700' },
-    { label: 'NF saisis', f: { etat: 'en cours', stage: 'nf' }, count: rs => rs.filter(r => r.etat === 'en cours' && r.followUp.stage === 'nf').length, tone: 'text-emerald-700' },
-    { label: 'Litiges', f: { etat: 'litige' }, count: rs => rs.filter(r => r.etat === 'litige').length },
+    { label: 'Instance', f: { etat: 'en cours' }, count: rs => rs.filter(r => naCategorie(r) === 'instance').length },
+    { label: 'Non affectés', f: { etat: 'en cours', stage: 'non_affecte' }, count: rs => rs.filter(r => naCategorie(r) === 'instance' && r.followUp.stage === 'non_affecte').length, tone: 'text-rose-600' },
+    { label: 'En cours terrain', f: { etat: 'en cours' }, count: rs => rs.filter(r => naCategorie(r) === 'instance' && ['affecte', 'rdv', 'tirage', 'raccordement'].includes(r.followUp.stage)).length, tone: 'text-sky-700' },
+    { label: 'NF saisis', f: { etat: 'en cours', stage: 'nf' }, count: rs => rs.filter(r => naCategorie(r) === 'instance' && r.followUp.stage === 'nf').length, tone: 'text-emerald-700' },
+    { label: 'Litiges Connect', f: { etat: 'litige' }, count: rs => rs.filter(r => r.etat === 'litige').length },
+    { label: 'Litiges orienteur', f: { etat: 'litige', bloque: true }, count: rs => rs.filter(r => naCategorie(r) === 'litige_orienteur').length, tone: 'text-amber-600' },
     { label: 'Litiges en alerte', f: { etat: 'litige', litige: 'alerte' }, count: rs => rs.filter(r => r.litigeState && LITIGE_ALERT_STATES.has(r.litigeState)).length, tone: 'text-rose-600' },
   ];
   return (

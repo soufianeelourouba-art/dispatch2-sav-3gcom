@@ -61,6 +61,21 @@ describe('nouveau format Connect (27/11/2026, feuilles RACC et SAV)', () => {
     expect(refus.etat).toBe('litige');
     expect(refus.motifOC).toBe('Zone non couverte par le réseau fibre');
   });
+  it('NA : « En attente chez » décide (Partenaire = instance, Interne = litige Connect)', () => {
+    // Résolution point bloquant, à valider par IAM (DFOIM00MW52Q41R) : chez IAM, donc litige Connect
+    expect(etat(racc({ 'Étape en cours': 'Résolution point bloquant', 'En attente chez': 'Interne' })).etat).toBe('litige');
+    // Traitement point bloquant planifié chez nous : instance
+    expect(etat(racc({ 'Étape en cours': 'Traitement point bloquant', 'En attente chez': 'Partenaire' })).etat).toBe('en cours');
+    // Échec de qualification renvoyé à IAM : litige ; qualification avec refus mais chez nous : instance
+    expect(etat(racc({ 'Étape en cours': 'Traitement Echec Qualification', 'En attente chez': 'Interne' })).etat).toBe('litige');
+    expect(etat(racc({ 'Étape en cours': 'Qualification', 'Motif du refus de qualification': 'Client absent', 'En attente chez': 'Partenaire' })).etat).toBe('en cours');
+    // Suspendu, clos, annulé : selon le statut, quel que soit « En attente chez »
+    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS', 'En attente chez': '' })).etat).toBe('litige');
+    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - MES', 'En attente chez': 'Interne' })).etat).toBe('clos');
+    expect(etat(racc({ 'État du dossier': 'Annulé par WimTech', 'En attente chez': 'Partenaire' })).etat).toBe('clos');
+    // SAV : inchangé (la règle par « En attente chez » ne concerne que le NA)
+    expect(etat(sav({ 'En attente chez': 'Interne' })).etat).toBe('en cours');
+  });
   it('le motif « Réalisable » / « SAV traité » n’est pas un motif de litige ; la position vient de Connect', () => {
     expect(etat(racc({ 'Motif envoyé à WimTech': 'Réalisable' })).motifOC).toBe('');
     expect(etat(racc({ 'Motif envoyé à WimTech': 'Zone non desservie' })).motifOC).toBe('Zone non desservie');

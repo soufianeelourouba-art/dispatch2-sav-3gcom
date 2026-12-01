@@ -1,6 +1,7 @@
 // "Suivi Connect" data on the server: latest Connect export (stored in chunks), referentiel, shared
 // corrections, and the classification of each ticket. Firestore is only reached through this module
 // (the collections are closed to browsers), so that orienteurs only receive their sectors.
+import { FieldValue, type WriteBatch } from 'firebase-admin/firestore';
 import { adminDb } from './admin.js';
 import { applyCorrections, readConnectRows, type ConnectTicket, type CorrectionSet } from '../../src/domain/connect/connectTickets.js';
 import { buildReferentiel, type CentroidsDoc, type VotesDoc, type ZoneRule } from '../../src/domain/connect/referentiel.js';
@@ -52,16 +53,52 @@ export const importsCol = () => db().collection('connectImports');
 export const correctionsCol = () => db().collection('sectorCorrections');
 export const stateDoc = () => db().collection('connectReferentiel').doc('state');
 
-// Warm function instances keep the heavy data between calls (refreshed when it changes)
-let refCache: { at: number; ref: Referentiel } | null = null;
+// ---- Reads budget (Firestore free plan: 50 000 reads a day)
+// Warm function instances keep the data between calls. The state document (connectReferentiel/state), read
+// once per request, carries version counters bumped by every write of shared data: an instance re-reads the
+// referentiel or the corrections only when their version changed. Import rows and metas never change.
+export interface ConnectState {
+  latestImportId?: string;
+  latestSavImportId?: string;
+  latestNaImportId?: string;
+  /** Bumped when the referentiel changes (SAV import votes) */
+  referentielVersion?: number;
+  /** Bumped when a sector correction is made or cancelled (SAV dashboard, NA réorientation) */
+  correctionsVersion?: number;
+}
+let stateCache: { at: number; promise: Promise<ConnectState> } | null = null;
+/** The state document, shared by the calls of the same request (2 s). */
+export function readState(): Promise<ConnectState> {
+  if (!stateCache || Date.now() - stateCache.at > 2_000) {
+    stateCache = { at: Date.now(), promise: stateDoc().get().then(s => (s.data() ?? {}) as ConnectState) };
+  }
+  return stateCache.promise;
+}
+export function invalidateState() {
+  stateCache = null;
+}
+/** Records in a batch that shared data changed, so every instance reloads it. */
+export function bumpVersion(batch: WriteBatch, field: 'referentielVersion' | 'correctionsVersion') {
+  batch.set(stateDoc(), { [field]: FieldValue.increment(1) }, { merge: true });
+  stateCache = null;
+  if (field === 'referentielVersion') refCache = null;
+  else corrCache = null;
+}
+
+let refCache: { at: number; version: number; ref: Referentiel } | null = null;
+let corrCache: { at: number; version: number; value: { list: SectorCorrection[]; set: CorrectionSet } } | null = null;
 const rowsCache = new Map<string, Record<string, string>[]>();
+const metaCache = new Map<string, ConnectImport>();
+/** Safety net: even without a version change, shared data is re-read after this delay. */
+const MAX_AGE = 30 * 60_000;
 
 export function invalidateReferentiel() {
   refCache = null;
 }
 
 export async function loadReferentiel(): Promise<Referentiel> {
-  if (refCache && Date.now() - refCache.at < 60_000) return refCache.ref;
+  const version = (await readState()).referentielVersion ?? 0;
+  if (refCache && refCache.version === version && Date.now() - refCache.at < MAX_AGE) return refCache.ref;
   const [rules, votes, centroids] = await Promise.all([
     db().collection('zoneRules').get(),
     db().collection('connectReferentiel').doc('votes').get(),
@@ -69,7 +106,7 @@ export async function loadReferentiel(): Promise<Referentiel> {
   ]);
   if (!votes.exists || !centroids.exists) throw new Error('Référentiel Connect absent de la base.');
   const ref = buildReferentiel(rules.docs.map(d => d.data() as ZoneRule), votes.data() as VotesDoc, centroids.data() as CentroidsDoc);
-  refCache = { at: Date.now(), ref };
+  refCache = { at: Date.now(), version, ref };
   return ref;
 }
 
@@ -78,11 +115,16 @@ export async function loadReferentiel(): Promise<Referentiel> {
  * the former common import (SAV and NA together) is used.
  */
 export async function latestImport(activite: ImportActivite): Promise<{ meta: ConnectImport; rows: Record<string, string>[] } | null> {
-  const state = await stateDoc().get();
-  const id = (state.get(latestKey(activite)) ?? state.get('latestImportId')) as string | undefined;
+  const state = await readState();
+  const id = (state[latestKey(activite)] ?? state.latestImportId) as string | undefined;
   if (!id) return null;
-  const meta = (await importsCol().doc(id).get()).data() as ConnectImport | undefined;
-  if (!meta || meta.status !== 'ready') return null;
+  // A ready import never changes: its meta is read once per instance
+  let meta = metaCache.get(id);
+  if (!meta) {
+    meta = (await importsCol().doc(id).get()).data() as ConnectImport | undefined;
+    if (!meta || meta.status !== 'ready') return null;
+    metaCache.set(id, meta);
+  }
   if (!rowsCache.has(id)) {
     if (rowsCache.size > 4) rowsCache.clear();
     rowsCache.set(id, await loadRows(id));
@@ -96,12 +138,15 @@ export async function loadRows(importId: string): Promise<Record<string, string>
 }
 
 export async function activeCorrections(): Promise<{ list: SectorCorrection[]; set: CorrectionSet }> {
+  const version = (await readState()).correctionsVersion ?? 0;
+  if (corrCache && corrCache.version === version && Date.now() - corrCache.at < MAX_AGE) return corrCache.value;
   const snap = await correctionsCol().where('active', '==', true).get();
   const list = snap.docs.map(d => d.data() as SectorCorrection);
   const set: CorrectionSet = { tickets: {}, quartiers: {} };
   for (const c of list) {
     (c.scope === 'ticket' ? set.tickets : set.quartiers)[c.key] = { cible: c.cible, note: c.note, date: c.createdAt };
   }
+  corrCache = { at: Date.now(), version, value: { list, set } };
   return { list, set };
 }
 

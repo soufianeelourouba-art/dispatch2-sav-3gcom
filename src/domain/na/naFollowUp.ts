@@ -274,6 +274,17 @@ export function blocageLabel(categorie: string, motif: string, autre: string): s
   return list.find(m => m.key === motif)?.label ?? null;
 }
 
+/**
+ * Where an open NA ticket stands (manager's decision of 2026-12-01):
+ * - instance: at our place in Connect ("chez Partenaire"), no blocking point declared;
+ * - litige_connect: litige in the Connect export (at IAM, "chez Interne", or suspended);
+ * - litige_orienteur: still at our place in Connect, but the orienteur declared a blocking point during the
+ *   day; he must then report it in Connect (the next export shows it as a litige Connect).
+ */
+export type NaCategorie = 'instance' | 'litige_connect' | 'litige_orienteur';
+export const naCategorie = (r: { etat: string; followUp: { blocage?: Blocage | null } }): NaCategorie =>
+  r.etat === 'litige' ? 'litige_connect' : r.followUp.blocage ? 'litige_orienteur' : 'instance';
+
 // ---------------------------------------------------------------- follow-up document
 
 /** Firestore naFollowUps/{ref}: what the orienteurs typed for one Connect NA ticket. */

@@ -9,6 +9,7 @@
 import { adminAuth, adminDb } from './_lib/admin.js';
 import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
 import { isFullManager, type User } from '../src/types/index.js';
+import { invalidateOrg } from './_lib/org.js';
 
 const isAuthError = (err: unknown, code: string) => (err as { code?: string })?.code === code;
 
@@ -92,9 +93,14 @@ export async function POST(request: Request): Promise<Response> {
     }
     // Accounts are managed by the manager of both activities only
     if (!isFullManager(manager)) throw new HttpError(403, 'Réservé au manager.');
-    if (body.action === 'CREATE') return json({ user: await createAccount(body) });
+    if (body.action === 'CREATE') {
+      const user = await createAccount(body);
+      invalidateOrg();
+      return json({ user });
+    }
     if (body.action === 'DELETE') {
       await deleteAccount(manager, body.userId);
+      invalidateOrg();
       return json({ ok: true });
     }
     throw new HttpError(400, 'Action inconnue.');

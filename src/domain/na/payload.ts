@@ -32,6 +32,11 @@ export interface NaRow {
   litigeState: LitigeState | null;
   /** The ticket left the litige after a request to IAM ("recyclé": back in instance) */
   recycled: boolean;
+  /**
+   * Typed in the app before the latest Connect import, but Connect still shows the ticket at our place:
+   * the blocking point (litige orienteur) or the NF was not reported in Connect yet.
+   */
+  pendingConnect: 'blocage' | 'nf' | null;
 }
 
 export interface NaTechnician { id: string; name: string; sectorId: string; connectName: string | null; competences: NaCompetence[] }

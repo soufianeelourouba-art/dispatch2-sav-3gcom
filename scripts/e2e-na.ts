@@ -106,6 +106,7 @@ try {
     && row[h.indexOf('CHEF D\'EQUIPE')] === 'E2E Câblage + E2E Réalisable' && row[h.indexOf('TOTAL DE CABLE')] === 319 && row[h.indexOf('1CF11')] === 262
     && row[h.indexOf('1CF12')] === 57 && row[h.indexOf('3CF51')] === 1 && row[h.indexOf('CAPACITE (FO)')] === '16 / 64', { h, row });
 
+  (await import('../api/_lib/org.ts')).invalidateOrg(); // accounts created by the test, after the first call
   const dash = await get(manager);
   const teamCab = dash.activity.teams.find((t: any) => t.id === cab.id);
   check('Avancement par équipe : le NF du jour et le câble sont crédités à l’équipe câblage', teamCab?.nfToday === 1 && teamCab?.cable30d === 319, teamCab);

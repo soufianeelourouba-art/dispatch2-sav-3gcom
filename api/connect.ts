@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { adminDb } from './_lib/admin.js';
 import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
 import {
-  activeCorrections, allClassifiedTickets, classifiedTickets, correctionsCol, CHUNK_ROWS, importsCol, invalidateReferentiel, latestImport, latestKey, loadRows, rowActivite, stateDoc,
+  activeCorrections, allClassifiedTickets, bumpVersion, invalidateState, classifiedTickets, correctionsCol, CHUNK_ROWS, importsCol, invalidateReferentiel, latestImport, latestKey, loadRows, rowActivite, stateDoc,
   type ConnectImport, type ImportActivite, type SectorCorrection,
 } from './_lib/connect.js';
 import { CLOTURE, HORS_ZONE, missingConnectColumns, type ConnectTicket } from '../src/domain/connect/connectTickets.js';
@@ -194,12 +194,16 @@ async function importFinish(user: User, body: any) {
       const existing = monthDocs.find(d => d.id === m)?.get('refs') as string[] | undefined ?? [];
       await db.collection('connectVotedRefs').doc(m).set({ refs: [...existing, ...refs] });
     }
+    const vb = db.batch();
+    bumpVersion(vb, 'referentielVersion');
+    await vb.commit();
     invalidateReferentiel();
   }
 
   const done: ConnectImport = { ...meta, status: 'ready', periodFrom: dates[0] ?? null, periodTo: dates[dates.length - 1] ?? null, votesAdded: counted.length };
   await ref.set(done);
   await stateDoc().set({ [latestKey(meta.activite ?? 'SAV')]: meta.id }, { merge: true });
+  invalidateState();
 
   // Keep the latest imports of each activity, and every import still in use
   const state = (await stateDoc().get()).data() ?? {};
@@ -257,6 +261,7 @@ async function correction(user: User, body: any) {
     libelle: scope === 'ticket' ? t.ref : `${t.commune} › ${t.quartier}`,
   };
   batch.set(correctionsCol().doc(id), entry);
+  bumpVersion(batch, 'correctionsVersion');
   await batch.commit();
   return { correction: entry, tickets: targets.length };
 }
@@ -273,6 +278,7 @@ async function cancelCorrection(user: User, body: any) {
   const now = new Date().toISOString();
   const batch = adminDb().batch();
   current.forEach(c => batch.update(correctionsCol().doc(c.id), { active: false, cancelledAt: now, cancelledBy: user.name }));
+  bumpVersion(batch, 'correctionsVersion');
   await batch.commit();
   return { ok: true };
 }

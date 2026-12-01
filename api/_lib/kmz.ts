@@ -39,8 +39,16 @@ export async function deleteLayer(id: string) {
   invalidateLayers();
 }
 
+// Layer cards kept 2 minutes (read for every address checked: reads budget); cleared by every layer change
+let metasCache: { at: number; promise: Promise<LayerMeta[]> } | null = null;
 export async function listLayerMetas(): Promise<LayerMeta[]> {
-  return (await layersCol().get()).docs.map(d => d.data() as LayerMeta);
+  if (!metasCache || Date.now() - metasCache.at > 120_000) {
+    // The document id is the layer id (a card copied without its id field still loads)
+    const promise = layersCol().get().then(s => s.docs.map(d => ({ ...(d.data() as LayerMeta), id: d.id })));
+    promise.catch(() => { metasCache = null; });
+    metasCache = { at: Date.now(), promise };
+  }
+  return metasCache.promise;
 }
 
 async function loadFeatures(id: string): Promise<ZoneFeature[]> {
@@ -54,6 +62,7 @@ let cache: { signature: string; layers: LoadedLayer[]; refs: AreaRefs } | null =
 
 export function invalidateLayers() {
   cache = null;
+  metasCache = null;
 }
 
 /** Layers useful on the server: every non-rejected layer (eligibility ones for verdicts, others as information). */

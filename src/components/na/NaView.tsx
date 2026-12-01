@@ -4,7 +4,7 @@ import type { User } from '../../types';
 import { naDashboard, naPost } from '../../services/api';
 import type { NaDashboard, NaRow } from '../../domain/na/payload';
 import {
-  BLOCAGE_CATEGORIE_LABELS, LITIGE_ACTION_LABELS, LITIGE_ALERT_STATES, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, type LitigeState, type NaStage,
+  BLOCAGE_CATEGORIE_LABELS, naCategorie, LITIGE_ACTION_LABELS, LITIGE_ALERT_STATES, LITIGE_STATE_LABELS, NA_STAGES, NA_STAGE_LABELS, type LitigeState, type NaStage,
 } from '../../domain/na/naFollowUp';
 import { DC_LABELS, DC_SECTORS, fold } from '../../domain/connect/sectorRules';
 import { sectorColor } from '../../domain/connect/colors';
@@ -21,8 +21,8 @@ const fmt = (n: number) => n.toLocaleString('fr-FR');
 const fmtAge = (h: number | null) => (h == null ? '—' : h < 24 ? `${Math.round(h)} h` : `${Math.floor(h / 24)} j`);
 
 type EtatF = 'en cours' | 'litige' | 'tous';
-interface Filter { etat: EtatF; dc: string | null; secteur: string | null; stage: NaStage | null; litige: LitigeState | 'alerte' | null; bloque: boolean; reseau: '' | 'IAM' | 'Dégroupage'; search: string }
-const NO_FILTER: Filter = { etat: 'tous', dc: null, secteur: null, stage: null, litige: null, bloque: false, reseau: '', search: '' };
+interface Filter { etat: EtatF; dc: string | null; secteur: string | null; stage: NaStage | null; litige: LitigeState | 'alerte' | null; bloque: boolean; pending: boolean; reseau: '' | 'IAM' | 'Dégroupage'; search: string }
+const NO_FILTER: Filter = { etat: 'tous', dc: null, secteur: null, stage: null, litige: null, bloque: false, pending: false, reseau: '', search: '' };
 
 /** DC of a ticket: the DC of its sector (a ticket sent to a sector of another DC follows it), else Connect's. */
 const DC_OF_SECTOR = new Map(Object.entries(DC_SECTORS).flatMap(([dc, list]) => list.map(sct => [sct, dc] as const)));
@@ -30,18 +30,26 @@ const dcOf = (r: NaRow) => (r.secteur && DC_OF_SECTOR.get(r.secteur)) || fold(r.
 
 interface Stats {
   instance: number; byStage: Record<NaStage, number>; litiges: number; byLitige: Record<LitigeState, number>; alertes: number;
-  /** Instance tickets with a blocking point declared by the orienteur */
+  /** Litiges orienteur: at our place in Connect, blocking point declared in the app (to report in Connect) */
   bloques: number;
+  bloquesIam: number;
+  /** Blocking point or NF typed before the latest export, not reported in Connect yet */
+  nonRenseignes: number;
   /** IAM / unbundling split */
   instanceIam: number; litigesIam: number;
 }
 function stats(rows: NaRow[]): Stats {
   const byStage = Object.fromEntries(NA_STAGES.map(s => [s, 0])) as Record<NaStage, number>;
   const byLitige = { sans_action: 0, en_attente_iam: 0, iam_sans_reponse: 0, en_traitement: 0, traitement_retard: 0 } as Record<LitigeState, number>;
-  let instance = 0, litiges = 0, alertes = 0, instanceIam = 0, litigesIam = 0, bloques = 0;
+  let instance = 0, litiges = 0, alertes = 0, instanceIam = 0, litigesIam = 0, bloques = 0, bloquesIam = 0, nonRenseignes = 0;
   for (const r of rows) {
     const iam = r.reseau === 'IAM';
-    if (r.etat === 'litige') {
+    if (r.pendingConnect) nonRenseignes++;
+    const cat = naCategorie(r);
+    if (cat === 'litige_orienteur') {
+      bloques++;
+      if (iam) bloquesIam++;
+    } else if (cat === 'litige_connect') {
       litiges++;
       if (iam) litigesIam++;
       byLitige[r.litigeState!]++;
@@ -50,10 +58,9 @@ function stats(rows: NaRow[]): Stats {
       instance++;
       if (iam) instanceIam++;
       byStage[r.followUp.stage]++;
-      if (r.followUp.blocage) bloques++;
     }
   }
-  return { instance, byStage, litiges, byLitige, alertes, instanceIam, litigesIam, bloques };
+  return { instance, byStage, litiges, byLitige, alertes, instanceIam, litigesIam, bloques, bloquesIam, nonRenseignes };
 }
 const split = (all: number, iam: number) => `IAM ${fmt(iam)} · Dégroupage ${fmt(all - iam)}`;
 type Reseau = '' | 'IAM' | 'Dégroupage';
@@ -114,11 +121,12 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
   const listed = useMemo(() => {
     const q = fold(filter.search);
     return rows.filter(r =>
-      (filter.etat === 'tous' || r.etat === filter.etat)
+      (filter.etat === 'tous' || (filter.etat === 'en cours' ? naCategorie(r) === 'instance' : naCategorie(r) !== 'instance'))
       && (!filter.dc || dcOf(r) === filter.dc)
       && (!filter.secteur || (filter.secteur === '__none' ? !r.secteur : r.secteur === filter.secteur))
-      && (!filter.stage || (r.etat === 'en cours' && r.followUp.stage === filter.stage))
-      && (!filter.bloque || (r.etat === 'en cours' && !!r.followUp.blocage))
+      && (!filter.stage || (naCategorie(r) === 'instance' && r.followUp.stage === filter.stage))
+      && (!filter.bloque || naCategorie(r) === 'litige_orienteur')
+      && (!filter.pending || !!r.pendingConnect)
       && (!filter.litige || (filter.litige === 'alerte' ? !!r.litigeState && LITIGE_ALERT_STATES.has(r.litigeState) : r.litigeState === filter.litige))
       && (!filter.reseau || (filter.reseau === 'IAM' ? r.reseau === 'IAM' : r.reseau !== 'IAM'))
       && (!q || fold(`${r.ref} ${r.adresse} ${r.motif} ${r.followUp.cablage?.name ?? ''} ${r.followUp.realisable?.name ?? ''} ${r.followUp.blocage?.label ?? ''}`).includes(q)),
@@ -139,7 +147,8 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
     reseau || filter.reseau,
     filter.secteur === '__none' ? 'non classés' : filter.secteur ?? (filter.dc ? DC_LABELS[filter.dc] : null),
     filter.stage && NA_STAGE_LABELS[filter.stage],
-    filter.bloque && 'points bloquants',
+    filter.bloque && 'litiges orienteur',
+    filter.pending && 'pas encore renseignés sur Connect',
     filter.litige && (filter.litige === 'alerte' ? 'litiges en alerte' : LITIGE_STATE_LABELS[filter.litige]),
     filter.search && `recherche ${filter.search}`,
   ].filter(Boolean).join(' · ');
@@ -156,9 +165,10 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
       'Étape Connect': r.etape,
       'En attente depuis (jours)': r.attenteJours ?? '',
       'En attente chez': r.attenteChez,
-      'État': r.etat === 'litige' ? 'Litige' : 'Instance',
       'Suivi': r.etat === 'litige' ? LITIGE_STATE_LABELS[r.litigeState!] : NA_STAGE_LABELS[r.followUp.stage] + (r.recycled ? ' (recyclé)' : ''),
       'Motif litige': r.etat === 'litige' ? r.motif : '',
+      'Catégorie': { instance: 'Instance', litige_connect: 'Litige Connect (chez IAM)', litige_orienteur: 'Litige orienteur (à renseigner sur Connect)' }[naCategorie(r)],
+      'Pas encore sur Connect': r.pendingConnect === 'nf' ? 'NF à clôturer' : r.pendingConnect === 'blocage' ? 'Litige à renseigner' : '',
       'Point bloquant': r.followUp.blocage ? BLOCAGE_CATEGORIE_LABELS[r.followUp.blocage.categorie] : '',
       'Motif du blocage': r.followUp.blocage ? `${r.followUp.blocage.label}${r.followUp.blocage.comment ? ` — ${r.followUp.blocage.comment}` : ''}` : '',
       'Secteur modifié': r.secteurNote ?? '',
@@ -246,6 +256,17 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
         </button>
       )}
 
+      {/* Typed in the app before the latest export, still not reported in Connect */}
+      {total.nonRenseignes > 0 && (
+        <button onClick={() => pick({ pending: true })}
+          className="w-full text-left flex flex-wrap items-center gap-x-4 gap-y-1 bg-amber-500 text-white rounded-2xl px-4 py-3 hover:bg-amber-600">
+          <AlertTriangle className="w-5 h-5" />
+          <b className="text-base">{fmt(total.nonRenseignes)} ticket(s) pas encore mis à jour sur Connect</b>
+          <span className="text-sm">litige ou NF saisi ici avant le dernier export, mais toujours chez nous dans Connect</span>
+          <span className="ml-auto text-xs underline">Voir la liste</span>
+        </button>
+      )}
+
       {/* Network: filters the whole dashboard */}
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <span className="font-bold text-slate-600">Réseau</span>
@@ -254,13 +275,13 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-        <Kpi label="NA en instance Connect" value={total.instance} caption={split(total.instance, total.instanceIam)} onClick={() => pick({ etat: 'en cours' })} />
+        <Kpi label="NA en instance (chez nous)" value={total.instance} caption={split(total.instance, total.instanceIam)} onClick={() => pick({ etat: 'en cours' })} />
         <Kpi label="Non affectés" value={total.byStage.non_affecte} caption="aucune équipe" tone="text-rose-600" onClick={() => pick({ etat: 'en cours', stage: 'non_affecte' })} />
         <Kpi label="En cours terrain" value={total.byStage.affecte + total.byStage.rdv + total.byStage.tirage + total.byStage.raccordement}
           caption={`${fmt(total.byStage.rdv)} RDV · ${fmt(total.byStage.tirage)} tirage · ${fmt(total.byStage.raccordement)} raccordement`} tone="text-sky-700" onClick={() => pick({ etat: 'en cours' })} />
-        <Kpi label="Points bloquants" value={total.bloques} caption="instance bloquée (saisie orienteur)" tone="text-amber-600" onClick={() => pick({ etat: 'en cours', bloque: true })} />
-        <Kpi label="NF saisis, ouverts Connect" value={total.byStage.nf} caption="à clôturer dans Connect" tone="text-emerald-700" onClick={() => pick({ etat: 'en cours', stage: 'nf' })} />
-        <Kpi label="Litiges NA" value={total.litiges} caption={split(total.litiges, total.litigesIam)} tone="text-rose-600"
+        <Kpi label="Litiges orienteur" value={total.bloques} caption="bloqués aujourd’hui : à renseigner sur Connect" tone="text-amber-600" onClick={() => pick({ etat: 'litige', bloque: true })} />
+        <Kpi label="NF saisis" value={total.byStage.nf} caption="à clôturer sur Connect" tone="text-emerald-700" onClick={() => pick({ etat: 'en cours', stage: 'nf' })} />
+        <Kpi label="Litiges Connect (chez IAM)" value={total.litiges} caption={split(total.litiges, total.litigesIam)} tone="text-rose-600"
           highlight={total.alertes > 0} onClick={() => pick({ etat: 'litige' })} />
       </div>
 
@@ -274,7 +295,8 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
             <tr className="text-[10px] uppercase tracking-wider text-slate-400">
               <th className="text-left font-bold px-3 pt-2" />
               <th colSpan={7} className="font-bold pt-2 text-sky-700 border-b border-slate-100">Instance Connect — avancement saisi</th>
-              <th colSpan={4} className="font-bold pt-2 text-rose-600 border-b border-slate-100">Litiges Connect — action de l’orienteur</th>
+              <th colSpan={4} className="font-bold pt-2 text-rose-600 border-b border-slate-100">Litiges Connect (chez IAM) — action de l’orienteur</th>
+              <th className="font-bold pt-2 text-amber-600 border-b border-slate-100">Litiges orienteur</th>
               <th />
             </tr>
             <tr className="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-100">
@@ -285,6 +307,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
               <th className="text-right font-bold px-2 text-rose-600">Sans action</th>
               <th className="text-right font-bold px-2 text-rose-600">IAM sans rép.</th>
               <th className="text-right font-bold px-2 text-rose-600">En retard</th>
+              <th className="text-right font-bold px-2 text-amber-600">À renseigner sur Connect</th>
               <th className="text-left font-bold px-3">Orienteurs</th>
             </tr>
           </thead>
@@ -318,9 +341,9 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
           <h3 className="text-sm font-bold text-slate-900 mr-2">Tickets NA — {fmt(listed.length)}</h3>
           <Seg value={filter.etat} onChange={v => setFilter(f => ({ ...f, etat: v, stage: v === 'litige' ? null : f.stage, litige: v === 'en cours' ? null : f.litige }))}
             options={[['tous', 'Tous'], ['en cours', 'Instance'], ['litige', 'Litiges']]} />
-          {(filter.dc || filter.secteur || filter.stage || filter.litige || filter.bloque) && (
+          {(filter.dc || filter.secteur || filter.stage || filter.litige || filter.bloque || filter.pending) && (
             <button onClick={() => setFilter(f => ({ ...NO_FILTER, etat: f.etat, reseau: f.reseau, search: f.search }))} className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 font-semibold">
-              {[filter.secteur === '__none' ? 'Non classés' : filter.secteur ?? (filter.dc ? DC_LABELS[filter.dc] : null), filter.stage && NA_STAGE_LABELS[filter.stage], filter.bloque && 'Points bloquants', filter.litige && (filter.litige === 'alerte' ? 'Litiges en alerte' : LITIGE_STATE_LABELS[filter.litige])].filter(Boolean).join(' · ')}
+              {[filter.secteur === '__none' ? 'Non classés' : filter.secteur ?? (filter.dc ? DC_LABELS[filter.dc] : null), filter.stage && NA_STAGE_LABELS[filter.stage], filter.bloque && 'Litiges orienteur', filter.pending && 'Pas encore sur Connect', filter.litige && (filter.litige === 'alerte' ? 'Litiges en alerte' : LITIGE_STATE_LABELS[filter.litige])].filter(Boolean).join(' · ')}
               <X className="w-3 h-3" />
             </button>
           )}
@@ -364,7 +387,8 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
                     {r.etat === 'litige'
                       ? <span className="flex flex-col gap-0.5"><span className={`self-start px-2 py-0.5 rounded-full font-bold ${LITIGE_CHIP[r.litigeState!]}`}>{LITIGE_STATE_LABELS[r.litigeState!]}</span><span className="text-slate-500">{r.motif}</span></span>
                       : <span className="flex flex-col gap-0.5"><span className="flex items-center gap-1"><span className={`px-2 py-0.5 rounded-full font-semibold ${STAGE_CHIP[r.followUp.stage]}`}>{NA_STAGE_LABELS[r.followUp.stage]}</span>{r.recycled && <span className="text-emerald-700 font-semibold">recyclé</span>}</span>
-                          {r.followUp.blocage && <span className="self-start px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold">Bloqué : {r.followUp.blocage.label}</span>}</span>}
+                          {r.followUp.blocage && <span className="self-start px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold">Litige orienteur : {r.followUp.blocage.label}</span>}</span>}
+                    {r.pendingConnect && <span className="block mt-0.5 text-[11px] font-bold text-rose-600">{r.pendingConnect === 'nf' ? 'NF pas encore clôturé sur Connect' : 'Pas encore renseigné sur Connect'}</span>}
                   </td>
                   <td className="px-2 text-slate-700">{[r.followUp.cablage && `Câbl. ${r.followUp.cablage.name}`, r.followUp.realisable && `Réal. ${r.followUp.realisable.name}`].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-2 text-slate-500">{r.followUp.updatedAt ? `${new Date(r.followUp.updatedAt).toLocaleDateString('fr-FR')} · ${r.followUp.updatedBy}` : 'jamais'}</td>
@@ -431,6 +455,7 @@ const MatrixRow: React.FC<{ label: React.ReactNode; stats: Stats; strong?: boole
       {cell(s.byLitige.sans_action, { etat: 'litige', litige: 'sans_action' }, 'text-rose-600')}
       {cell(s.byLitige.iam_sans_reponse, { etat: 'litige', litige: 'iam_sans_reponse' }, 'text-rose-600')}
       {cell(s.byLitige.traitement_retard, { etat: 'litige', litige: 'traitement_retard' }, 'text-rose-600')}
+      {cell(s.bloques, { etat: 'litige', bloque: true }, 'text-amber-600')}
       <td className="px-3 text-[11px] text-slate-500">
         {contacts && (contacts.length ? <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{contacts.join(', ')}</span> : <span className="text-amber-700">Aucun orienteur</span>)}
       </td>

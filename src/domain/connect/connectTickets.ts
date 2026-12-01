@@ -112,6 +112,20 @@ export function etatOf(statut: string, newFormat?: { etape?: string; refus?: str
 }
 
 /**
+ * NA, Connect format of 2026-11-27: who the ticket waits for decides (manager's decision of 2026-12-01).
+ * "Chez Partenaire" (us): instance; "chez Interne" (IAM): litige Connect; suspended (SUS): litige.
+ * Closed and cancelled statuses stay closed. Without "En attente chez", the step rules of etatOf apply.
+ * Replaces, for NA, the step rules of 2026-11-28 (point bloquant / PBC) and 2026-11-30 (Qualification + refus).
+ */
+export function etatNa(statut: string, attenteChez: string, step: { etape?: string; refus?: string }): Etat {
+  const byStatus = etatOf(statut, {});
+  if (byStatus !== 'en cours') return byStatus;
+  if (/interne/i.test(attenteChez ?? '')) return 'litige';
+  if (/partenaire/i.test(attenteChez ?? '')) return 'en cours';
+  return etatOf(statut, step);
+}
+
+/**
  * SAV only: an intervention marked "Clôturée" in Connect (column "État de l'intervention") closes the
  * ticket, whatever its status (manager's decision of 2026-11-26).
  */
@@ -137,7 +151,9 @@ export function readConnectRows(rows: Record<string, string>[], ref: Referentiel
       activite: activity(r['Type']),
       statut,
       etat: savInterventionClosed(activity(r['Type']), r["État de l'intervention"]) ? 'clos'
-        : etatOf(statut, r[CONNECT_FORMAT_KEY] ? { etape: r['Étape en cours'], refus: r['Motif du refus de qualification'] } : undefined),
+        : r[CONNECT_FORMAT_KEY] && activity(r['Type']) === 'Production'
+          ? etatNa(statut, r['En attente chez'], { etape: r['Étape en cours'], refus: r['Motif du refus de qualification'] })
+          : etatOf(statut, r[CONNECT_FORMAT_KEY] ? { etape: r['Étape en cours'], refus: r['Motif du refus de qualification'] } : undefined),
       etape: String(r['Étape en cours'] ?? ''),
       attenteChez: String(r['En attente chez'] ?? ''),
       attenteJours: r['En attente depuis (jours)'] === '' || Number.isNaN(days) ? null : days,

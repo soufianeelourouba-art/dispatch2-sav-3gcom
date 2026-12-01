@@ -202,8 +202,11 @@ class AppStateStore {
     // Shared referential, readable by every signed-in account
     this.listen<DC>(collection(db, 'dcs'), items => (this.dcs = items), 'DC');
     this.listen<Sector>(collection(db, 'sectors'), items => (this.sectors = items), 'secteurs');
-    this.listen<TechnicalZone>(collection(db, 'technicalZones'), items => (this.zones = items), 'zones');
-    this.listen<ZoneAlias>(collection(db, 'zoneAliases'), items => (this.zoneAliases = items), 'alias');
+    // SAV zones: not needed by the NA-only accounts (reads budget)
+    if (canSee(profile, 'SAV')) {
+      this.listen<TechnicalZone>(collection(db, 'technicalZones'), items => (this.zones = items), 'zones');
+      this.listen<ZoneAlias>(collection(db, 'zoneAliases'), items => (this.zoneAliases = items), 'alias');
+    }
     this.listen<any>(collection(db, 'settings'), items => {
       this.telegramBotUsername = items.find(s => s.id === 'telegram_info')?.username || '';
       this.tarifs = items.find(s => s.id === 'tarifs')?.prices || {};

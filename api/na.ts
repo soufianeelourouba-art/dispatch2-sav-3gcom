@@ -14,7 +14,8 @@
 import { randomBytes } from 'node:crypto';
 import { adminDb } from './_lib/admin.js';
 import { requireStaff, json, handleError, HttpError } from './_lib/http.js';
-import { activeCorrections, classifiedTickets, correctionsCol, type SectorCorrection } from './_lib/connect.js';
+import { activeCorrections, bumpVersion, classifiedTickets, correctionsCol, type SectorCorrection } from './_lib/connect.js';
+import { sectorsCached, staffCached } from './_lib/org.js';
 import { DC_SECTORS } from '../src/domain/connect/sectorRules.js';
 import type { ConnectTicket } from '../src/domain/connect/connectTickets.js';
 import {
@@ -24,7 +25,7 @@ import {
 } from '../src/domain/na/naFollowUp.js';
 import type { NaDashboard, NaRow, NaTechnician } from '../src/domain/na/payload.js';
 import { orienteurActivity, teamActivity } from '../src/domain/na/activity.js';
-import { canSee, type NaCompetence, type Sector, type Technician, type User } from '../src/types/index.js';
+import { canSee, type NaCompetence, type Technician, type User } from '../src/types/index.js';
 
 const col = () => adminDb().collection('naFollowUps');
 // Ticket numbers become document ids: keep them safe
@@ -32,15 +33,16 @@ const docId = (ref: string) => ref.trim().replace(/[/\\.#$[\]]/g, '_');
 
 async function context(user: User) {
   const db = adminDb();
-  const [sectorsSnap, techSnap, usersSnap] = await Promise.all([
-    db.collection('sectors').get(),
-    db.collection('technicians').get(),
-    db.collection('users').get(),
-  ]);
-  const sectors = sectorsSnap.docs.map(d => ({ ...(d.data() as Sector), id: d.id }));
+  // Sectors and accounts are kept a few minutes (reads budget); the teams are always read fresh, and only
+  // those of the orienteur's sectors (the manager: every NA team)
+  const [sectors, staff] = await Promise.all([sectorsCached(), staffCached()]);
   const scope = user.role === 'MANAGER' ? null : sectors.filter(s => (user.sectorIds || []).includes(s.id) && s.connectName).map(s => s.connectName!);
   const connectNameOf = new Map(sectors.map(s => [s.id, s.connectName ?? null]));
-  const technicians: NaTechnician[] = techSnap.docs
+  const ownIds = (user.sectorIds || []).slice(0, 30);
+  const techDocs = user.role === 'MANAGER'
+    ? (await db.collection('technicians').where('activite', '==', 'NA').get()).docs
+    : ownIds.length ? (await db.collection('technicians').where('sectorIds', 'array-contains-any', ownIds).get()).docs : [];
+  const technicians: NaTechnician[] = techDocs
     .map(d => ({ ...(d.data() as Technician), id: d.id }))
     .filter(t => t.activite === 'NA' && t.isActive)
     .map(t => ({ id: t.id, name: t.fullName, sectorId: t.sectorId, connectName: connectNameOf.get(t.sectorId) ?? null, competences: t.naCompetences ?? [] }))
@@ -48,7 +50,7 @@ async function context(user: User) {
   const sectorContacts: Record<string, string[]> = {};
   const orienteurs: { name: string; secteurs: string[] }[] = [];
   // Everyone who follows sectors: the orienteurs, and a manager who also follows one
-  for (const u of usersSnap.docs.map(d => d.data() as User).filter(x => x.role === 'DISPATCHER' || (x.sectorIds ?? []).length > 0)) {
+  for (const u of staff.filter(x => x.role === 'DISPATCHER' || (x.sectorIds ?? []).length > 0)) {
     const secteurs = (u.sectorIds || []).map(id => connectNameOf.get(id)).filter((x): x is string => !!x);
     for (const name of secteurs) (sectorContacts[name] ??= []).push(u.name);
     orienteurs.push({ name: u.name, secteurs });
@@ -60,9 +62,26 @@ async function context(user: User) {
 
 const isNa = (t: ConnectTicket) => t.activite === 'Production';
 
+// Follow-ups kept by the warm instance: only those changed since the last call are read (reads budget).
+// Every write sets updatedAt; a full read is done on a cold start, then every FULL_RELOAD.
+let followUpCache: { at: number; since: string; map: Map<string, NaFollowUp> } | null = null;
+const FULL_RELOAD = 6 * 3_600_000;
 async function loadFollowUps(): Promise<Map<string, NaFollowUp>> {
-  const snap = await col().get();
-  return new Map(snap.docs.map(d => [(d.data() as NaFollowUp).ref, d.data() as NaFollowUp]));
+  if (!followUpCache || Date.now() - followUpCache.at > FULL_RELOAD) {
+    const snap = await col().get();
+    const map = new Map(snap.docs.map(d => [(d.data() as NaFollowUp).ref, d.data() as NaFollowUp]));
+    followUpCache = { at: Date.now(), since: maxUpdatedAt(map.values(), ''), map };
+    return map;
+  }
+  const snap = await col().where('updatedAt', '>=', followUpCache.since).get();
+  for (const d of snap.docs) followUpCache.map.set((d.data() as NaFollowUp).ref, d.data() as NaFollowUp);
+  followUpCache.since = maxUpdatedAt(snap.docs.map(d => d.data() as NaFollowUp), followUpCache.since);
+  return followUpCache.map;
+}
+function maxUpdatedAt(list: Iterable<NaFollowUp>, start: string) {
+  let max = start;
+  for (const f of list) if ((f.updatedAt ?? '') > max) max = f.updatedAt;
+  return max;
 }
 
 async function dashboard(user: User): Promise<NaDashboard> {
@@ -80,6 +99,10 @@ async function dashboard(user: User): Promise<NaDashboard> {
         followUp: { ...f, blocage: f.blocage ?? null, history: f.history.slice(-30) },
         litigeState: t.etat === 'litige' ? litigeState(f.litigeAction, now) : null,
         recycled: t.etat === 'en cours' && f.litigeAction?.kind === 'recyclage',
+        // Saved before the latest export, and Connect still shows the ticket at our place
+        pendingConnect: !meta || t.etat !== 'en cours' ? null
+          : f.nf && (f.nfAt ?? '') < meta.importedAt ? 'nf'
+          : f.blocage && f.blocage.at < meta.importedAt ? 'blocage' : null,
       };
     });
   const open = rows.map(r => ({ ref: r.ref, secteur: r.secteur, etat: r.etat, stage: r.followUp.stage, litigeState: r.litigeState }));
@@ -121,6 +144,10 @@ async function update(user: User, ref: string, kind: NaHistoryEntry['kind'], cha
     f.updatedAt = at;
     f.updatedBy = user.name;
     tx.set(doc, JSON.parse(JSON.stringify(f)));
+    return f;
+  }).then(f => {
+    // This instance sees its own write at once
+    followUpCache?.map.set(f.ref, f);
     return f;
   });
 }
@@ -279,6 +306,7 @@ async function reorient(user: User, t: ConnectTicket, body: any) {
     note: `Réorienté NA depuis ${t.secteur ?? 'non classé'}${comment ? ` : ${comment}` : ''}`,
   };
   batch.set(correctionsCol().doc(id), entry);
+  bumpVersion(batch, 'correctionsVersion');
   await batch.commit();
   await update(user, t.ref, 'secteur', () => `Réorienté du secteur ${t.secteur ?? 'non classé'} vers ${secteur}${comment ? ` — ${comment}` : ''}`);
   return { ok: true, secteur };
