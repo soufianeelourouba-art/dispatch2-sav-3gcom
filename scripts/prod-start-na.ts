@@ -61,9 +61,10 @@ console.log(`\nCouche KMZ : « ${layer.name} » validée le ${layer.validation?.
 if (apply && !already) {
   const chunks = await test.collection('kmzLayers').doc(layer.id).collection('chunks').get();
   const batch = prod.batch();
-  const { id, ...meta } = layer;
+  // The layer document keeps its "id" field: the server loads the zones with it (LayerMeta.id)
+  const id = layer.id as string;
   chunks.docs.forEach(c => batch.set(prod.collection('kmzLayers').doc(id).collection('chunks').doc(c.id), c.data()));
-  batch.set(prod.collection('kmzLayers').doc(id), meta);
+  batch.set(prod.collection('kmzLayers').doc(id), layer);
   await batch.commit();
 }
 
