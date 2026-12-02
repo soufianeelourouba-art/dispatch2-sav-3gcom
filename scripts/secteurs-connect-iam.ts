@@ -65,8 +65,34 @@ function table(activite: ConnectTicket['activite'], name: string) {
   return ws;
 }
 
+/**
+ * Examples IAM can check: only tickets whose true sector is certain (quartier validated by the operations
+ * team, confidence "validé"), filed under a label that does not name that sector. A few per case.
+ */
+function examples(perCase = 5) {
+  const sure = all.filter(t => t.secteur && t.confiance === 'validé' && labelSector(label(t)) !== t.secteur);
+  const cases = new Map<string, ConnectTicket[]>();
+  for (const t of sure) {
+    const k = `${t.activite}|${label(t)}|${t.secteur}`;
+    cases.set(k, [...(cases.get(k) ?? []), t]);
+  }
+  const rows = [...cases.values()]
+    .sort((a, b) => a[0].activite.localeCompare(b[0].activite) || b.length - a.length)
+    .flatMap(list => list.sort((a, b) => day(b).localeCompare(day(a))).slice(0, perCase).map(t => [
+      t.activite === 'SAV' ? 'SAV' : 'Production (NA)', t.ref, fr(day(t)), t.dc, label(t), labelSector(label(t)) ?? 'aucun (étiquette sans secteur)',
+      t.secteur!, `${t.commune} › ${t.quartier}`, t.adresse, list.length,
+    ]));
+  const head = ['Activité', 'Référence', 'Reçu le', 'Direction Commerciale', 'Étiquette « Secteur » Connect', 'Secteur désigné par l’étiquette', 'Vrai secteur', 'Quartier (validé)', 'Adresse', 'Tickets dans ce cas'];
+  const note = `Uniquement des tickets dont le quartier est validé par 3GCOM (vrai secteur certain) et rangés sous une étiquette qui ne désigne pas ce secteur : ${sure.length} tickets en tout, ${perCase} exemples au plus par cas (les plus récents).`;
+  console.log(`\n== Exemples : ${sure.length} tickets certains mal rangés, ${cases.size} cas, ${rows.length} exemples`);
+  const ws = XLSX.utils.aoa_to_sheet([['Exemples à vérifier dans Connect'], [note], [], head, ...rows]);
+  ws['!cols'] = [{ wch: 16 }, { wch: 18 }, { wch: 11 }, { wch: 18 }, { wch: 26 }, { wch: 26 }, { wch: 22 }, { wch: 40 }, { wch: 70 }, { wch: 10 }];
+  return ws;
+}
+
 const wb = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb, table('SAV', 'SAV'), 'SAV');
 XLSX.utils.book_append_sheet(wb, table('Production', 'Production (NA, raccordements)'), 'Production NA');
+XLSX.utils.book_append_sheet(wb, examples(), 'Exemples certains');
 XLSX.writeFile(wb, out);
 console.log('\nFichier :', out);
