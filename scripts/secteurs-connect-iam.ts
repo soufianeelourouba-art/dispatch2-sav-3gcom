@@ -1,11 +1,12 @@
-// For IAM: under which Connect "Secteur" label the SAV tickets of each true sector appear.
-// True sector = our referentiel (DC + address quartier, validated by the operations team).
-// Reads the Connect exports given (old and new format), each ticket counted once (latest file wins).
+// For IAM: for each Connect "Secteur" label (rows), how many tickets of each true sector (columns) it holds,
+// one table per activity (SAV, Production / NA). True sector = our referentiel (DC + address quartier,
+// validated by the operations team). Reads the Connect exports given (old and new format), each ticket
+// counted once (latest file wins).
 //   npx jiti scripts/secteurs-connect-iam.ts <sortie.xlsx> <export1.xlsx> [export2.xlsx …]
 import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 import { connectWorkbookRows } from '../src/domain/connect/connectFormat.ts';
-import { readConnectRows } from '../src/domain/connect/connectTickets.ts';
+import { readConnectRows, type ConnectTicket } from '../src/domain/connect/connectTickets.ts';
 import { DC_LABELS, DC_SECTORS, labelSector, type Referentiel } from '../src/domain/connect/sectorRules.ts';
 
 const [out, ...files] = process.argv.slice(2);
@@ -19,33 +20,53 @@ for (const f of files) {
     if (r['Réf commande']) byRef.set(String(r['Réf commande']).trim(), r);
   }
 }
-const tickets = readConnectRows([...byRef.values()], ref).filter(t => t.activite === 'SAV');
-const dates = tickets.map(t => t.dateReception.replace(/^(\d\d)\/(\d\d)\/(\d{4}).*/, '$3-$2-$1')).filter(Boolean).sort();
-const classified = tickets.filter(t => t.secteur);
-const labels = [...new Set(classified.map(t => (t.secteurConnect || '(vide)').trim().toUpperCase()))]
-  .sort((a, b) => classified.filter(t => (t.secteurConnect || '(vide)').trim().toUpperCase() === b).length - classified.filter(t => (t.secteurConnect || '(vide)').trim().toUpperCase() === a).length);
+const all = readConnectRows([...byRef.values()], ref);
+const sectors = Object.entries(DC_SECTORS).flatMap(([dc, list]) => list.map(s => ({ dc, s })));
+const label = (t: ConnectTicket) => (t.secteurConnect || '(vide)').trim().toUpperCase();
+const day = (t: ConnectTicket) => t.dateReception.replace(/^(\d\d)\/(\d\d)\/(\d{4}).*/, '$3-$2-$1');
+const fr = (d: string) => d.split('-').reverse().join('/');
 
-const rows: (string | number)[][] = [];
-const head = ['DC', 'Vrai secteur', 'Tickets SAV', ...labels, 'Étiquettes différentes', 'Bien rangés (%)'];
-for (const [dc, sectors] of Object.entries(DC_SECTORS)) {
-  for (const s of sectors) {
-    const mine = classified.filter(t => t.secteur === s);
-    if (!mine.length) continue;
-    const counts = labels.map(l => mine.filter(t => (t.secteurConnect || '(vide)').trim().toUpperCase() === l).length);
-    // Well filed: the Connect label names this very sector (MAINTENANCE <secteur>, AIN HARROUDA = Mohammedia…)
-    const good = mine.filter(t => labelSector(t.secteurConnect) === s).length;
-    rows.push([DC_LABELS[dc] ?? dc, s, mine.length, ...counts.map(n => n || ''), counts.filter(n => n > 0).length, Math.round((100 * good) / mine.length)]);
-  }
+function table(activite: ConnectTicket['activite'], name: string) {
+  const tickets = all.filter(t => t.activite === activite && t.secteur);
+  const dates = tickets.map(day).filter(Boolean).sort();
+  const labels = [...new Set(tickets.map(label))];
+  const lines = labels.map(l => {
+    const mine = tickets.filter(t => label(t) === l);
+    const counts = sectors.map(x => mine.filter(t => t.secteur === x.s).length);
+    const named = labelSector(l);
+    const dcs = [...new Set(sectors.filter((x, i) => counts[i] > 0).map(x => DC_LABELS[x.dc] ?? x.dc))];
+    return {
+      l, total: mine.length, counts,
+      row: [
+        l, mine.length, ...counts.map(n => n || ''),
+        counts.filter(n => n > 0).length,
+        named ?? 'aucun (étiquette sans secteur)',
+        named ? `${Math.round((100 * mine.filter(t => t.secteur === named).length) / mine.length)} %` : '',
+        dcs.join(', '),
+      ],
+    };
+  }).sort((a, b) => b.total - a.total);
+  const head1 = ['', '', ...sectors.map(x => DC_LABELS[x.dc] ?? x.dc), '', '', '', ''];
+  const head2 = ['Étiquette « Secteur » dans l’export Connect', 'Tickets', ...sectors.map(x => x.s), 'Nb de vrais secteurs', 'Secteur désigné par l’étiquette', 'Dont dans ce secteur', 'DC concernées'];
+  const total = ['Total', tickets.length, ...sectors.map(x => tickets.filter(t => t.secteur === x.s).length || ''), '', '', '', ''];
+  const title = `${name} : tickets reçus du ${fr(dates[0])} au ${fr(dates[dates.length - 1])} (${tickets.length} tickets) — une ligne par étiquette Connect, une colonne par vrai secteur`;
+  const note = 'Vrai secteur : déterminé par la DC et le quartier de l’adresse du ticket (référentiel validé par 3GCOM). Une cellule = nombre de tickets rangés sous cette étiquette (ligne) dont le vrai secteur est la colonne.';
+  console.log(`\n== ${title}`);
+  console.log(['Étiquette', 'Tickets', ...sectors.map(x => x.s), 'Nb', 'Désigné', '%'].join(' | '));
+  for (const x of lines) console.log(x.row.slice(0, -1).join(' | '));
+  const ws = XLSX.utils.aoa_to_sheet([[title], [note], [], head1, head2, ...lines.map(x => x.row), total]);
+  ws['!cols'] = [{ wch: 30 }, { wch: 9 }, ...sectors.map(() => ({ wch: 13 })), { wch: 11 }, { wch: 26 }, { wch: 12 }, { wch: 26 }];
+  ws['!merges'] = Object.entries(DC_SECTORS).reduce((acc, [, list]) => {
+    const start = 2 + acc.col;
+    acc.m.push({ s: { r: 3, c: start }, e: { r: 3, c: start + list.length - 1 } });
+    acc.col += list.length;
+    return acc;
+  }, { m: [] as XLSX.Range[], col: 0 }).m;
+  return ws;
 }
-console.log(`${tickets.length} tickets SAV (${dates[0]} → ${dates[dates.length - 1]}), ${classified.length} avec un vrai secteur`);
-console.log(head.join(' | '));
-for (const r of rows) console.log(r.join(' | '));
 
-const title = [`Tickets SAV par vrai secteur et par étiquette « Secteur » de l’export Connect — reçus du ${dates[0].split('-').reverse().join('/')} au ${dates[dates.length - 1].split('-').reverse().join('/')} (${classified.length} tickets)`];
-const note = ['Vrai secteur : déterminé par la DC et le quartier de l’adresse du ticket (référentiel validé par 3GCOM). Une cellule = nombre de tickets du vrai secteur (ligne) rangés sous cette étiquette Connect (colonne).'];
-const ws = XLSX.utils.aoa_to_sheet([title, note, [], head, ...rows]);
-ws['!cols'] = [{ wch: 18 }, { wch: 24 }, { wch: 11 }, ...labels.map(() => ({ wch: 16 })), { wch: 12 }, { wch: 12 }];
 const wb = XLSX.utils.book_new();
-XLSX.utils.book_append_sheet(wb, ws, 'Secteurs SAV');
+XLSX.utils.book_append_sheet(wb, table('SAV', 'SAV'), 'SAV');
+XLSX.utils.book_append_sheet(wb, table('Production', 'Production (NA, raccordements)'), 'Production NA');
 XLSX.writeFile(wb, out);
-console.log('Fichier :', out);
+console.log('\nFichier :', out);
