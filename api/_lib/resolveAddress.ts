@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { adminDb } from './admin.js';
 import { CASABLANCA_BBOX } from '../../src/domain/geo/geoConfig.js';
-import { isPlaceName, parseStructuredAddress, placeMatches, streetMatches, type ParsedAddress } from '../../src/domain/geo/addressParser.js';
+import { isPlaceName, labelNamesCity, outskirtsOf, parseStructuredAddress, placeMatches, streetMatches, type ParsedAddress } from '../../src/domain/geo/addressParser.js';
 import { areaKey, type AreaRef } from '../../src/domain/geo/layers.js';
 import type { BBox } from '../../src/domain/geo/types.js';
 import { GeocodeError, geocoderChain, type GeocoderHandle, type Resolved } from './geocoder.js';
@@ -40,7 +40,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
  * its label must contain the expected city ("Douar Bradaa, Mohammedia" → Tanakoub, 221 km away).
  */
 const inArea = (r: Resolved, box: BBox | null, city: string) =>
-  box ? inBox(r.position, box) : norm(r.label).replace(/[^a-z0-9]+/g, ' ').includes(norm(city).replace(/[^a-z0-9]+/g, ' ').trim());
+  box ? inBox(r.position, box) : labelNamesCity(r.label, city);
 const digits = (s: string | null | undefined) => (s ?? '').replace(/\D+/g, '').replace(/^0+/, '');
 
 // ---- Memory of the geocoders' answers (Firestore + warm instance)
@@ -125,10 +125,14 @@ export async function resolveAddress(raw: string, refs: AreaRefs, city = 'Casabl
   const chain = geocoderChain();
   const p = parseStructuredAddress(raw);
   if (!p) {
-    const q = withCity(raw, city);
+    // An outskirts town named in the text (Mohammedia, Bni Yakhlef…): the result must be in that town,
+    // never just « somewhere in Greater Casablanca »
+    const town = outskirtsOf(raw)?.city ?? null;
+    const q = withCity(raw, town ?? city);
     for (const g of chain) {
       const r = await cached(`${g.label}|t|${norm(q)}`, () => g.geocode(q));
-      if (r && (inBox(r.position, CASABLANCA_BBOX) || (city && inArea(r, null, city)))) return { query: q, r, why: null, refDc: null, refDcs: [] };
+      const ok = town ? !!r && labelNamesCity(r.label, town) : !!r && (inBox(r.position, CASABLANCA_BBOX) || (!!city && inArea(r, null, city)));
+      if (r && ok) return { query: q, r, why: null, refDc: null, refDcs: [] };
     }
     return { query: q, r: null, why: null, refDc: null, refDcs: [] };
   }

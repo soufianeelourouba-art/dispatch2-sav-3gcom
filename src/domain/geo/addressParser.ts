@@ -24,6 +24,34 @@ export interface ParsedAddress {
 
 export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+/**
+ * Localities around Casablanca that are not Casablanca (Mohammedia sector, Benslimane province), with the
+ * spellings the geocoders use. An address there is never placed in Casablanca: a result is kept only if its
+ * label names the locality (manager's report of 2026-12-03: a Mohammedia residence placed at Sidi Othman).
+ */
+export const OUTSKIRTS: { city: string; aliases: string[] }[] = [
+  { city: 'Mohammedia', aliases: ['mohammedia', 'mohammadia', 'mohamedia', 'mohammedya', 'fedala'] },
+  { city: 'Ain Harrouda', aliases: ['ain harrouda', 'ain harouda', 'harrouda'] },
+  { city: 'Ech Challalate', aliases: ['challalate', 'chellalate', 'chellalat', 'challalat', 'echellalat'] },
+  { city: 'Bni Yakhlef', aliases: ['bni yakhlef', 'beni yakhlef', 'bni yakhlf'] },
+  { city: 'El Mansouria', aliases: ['mansouria', 'mansouriya', 'mansoria'] },
+  { city: 'Sidi Moussa El Majdoub', aliases: ['majdoub', 'sidi moussa el majdoub'] },
+  { city: 'Benslimane', aliases: ['benslimane', 'ben slimane'] },
+];
+const words = (s: string) => ` ${fold(s).replace(/[^a-z0-9]+/g, ' ').trim()} `;
+/** The outskirts locality named in a text (the most precise one first: a commune before its province). */
+export function outskirtsOf(text: string): { city: string; aliases: string[] } | null {
+  const w = words(text);
+  return OUTSKIRTS.find(o => o.city !== 'Benslimane' && o.aliases.some(a => w.includes(` ${a} `)))
+    ?? OUTSKIRTS.find(o => o.aliases.some(a => w.includes(` ${a} `))) ?? null;
+}
+/** Does a geocoder label name this city (all its spellings)? */
+export function labelNamesCity(label: string, city: string): boolean {
+  const o = OUTSKIRTS.find(x => x.city === city);
+  const w = words(label);
+  return (o ? o.aliases : [fold(city).replace(/[^a-z0-9]+/g, ' ').trim()]).some(a => w.includes(` ${a} `));
+}
+
 /** « Derb Korea 00008 - Derb Korea » → ["Derb Korea", "Derb Korea"] ; retire les codes numériques. */
 function splitCoded(s: string): [string | null, string | null] {
   const clean = (x: string) => x.replace(/\s+\d{3,}\s*$/, '').replace(/\s+/g, ' ').trim() || null;
@@ -45,7 +73,14 @@ export const isPlaceName = (s: string | null | undefined) =>
 const isUnknownStreet = (s: string) => /^(voie|rue)\s+inconnue$/i.test(s.trim()) || /^(-|néant|neant|n\/a)$/i.test(s.trim());
 
 export function parseStructuredAddress(raw: string): ParsedAddress | null {
-  const parts = raw.split(',').map((p) => p.replace(/\s+/g, ' ').trim());
+  let parts = raw.split(',').map((p) => p.replace(/\s+/g, ' ').trim());
+  // A town added after the IAM block (« …,Numéro 23, Mohammedia ») or empty pieces: ignored when they only
+  // repeat the province / commune
+  if (parts.length > 5) {
+    const head = fold(`${parts[0]} ${parts[1]}`);
+    const extra = parts.slice(5);
+    if (extra.every(x => !x || head.includes(fold(x)) || /^(casablanca|maroc|morocco)$/i.test(x))) parts = parts.slice(0, 5);
+  }
   if (parts.length !== 5) return null;
   const [province, commune, quartier, voie, numero] = parts;
   // Format IAM : province et arrondissement en majuscules (« CASA ANFA », « MOHAMMEDIA », « BENI MELLAL »…),
@@ -75,7 +110,9 @@ export function parseStructuredAddress(raw: string): ParsedAddress | null {
   const extra = !houseNumber && numText ? numText : null;
 
   const title = (s: string) => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
-  const city = /^casablanca\b/i.test(commune) || /^(province\s+)?casa\b/i.test(province) ? 'Casablanca' : title(commune);
+  // Outskirts (Mohammedia sector, Benslimane): their own town, even in the Casablanca prefecture (Aïn Harrouda)
+  const city = outskirtsOf(commune)?.city
+    ?? (/^casablanca\b/i.test(commune) || /^(province\s+)?casa\b/i.test(province) ? 'Casablanca' : title(commune));
   return { houseNumber, street, streetAlt, district, arrondissement, extra, commune, city };
 }
 
