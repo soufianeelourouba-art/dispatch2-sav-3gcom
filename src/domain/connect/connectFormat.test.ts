@@ -47,10 +47,10 @@ describe('nouveau format Connect (27/11/2026, feuilles RACC et SAV)', () => {
     expect(etat(sav({ 'Étape en cours': 'Validation', 'Date clôture intervention': '26/11/2026 14:07' })).etat).toBe('clos');
     expect(etat(sav({ 'Étape en cours': 'Traitement Echec Qualification' })).etat).toBe('litige');
   });
-  it('NA : MES / REJ / annulé = clos, SUS = litige, « En cours » lu avec l’étape', () => {
-    for (const s of ['Envoyé à WimTech - MES', 'Envoyé à WimTech - REJ', 'Annulé par WimTech', 'Annulé', 'Mise en service technique faite, non envoyée à WimTech'])
+  it('NA : MES / REJ / annulé / SUS = clos, « En cours » lu avec l’étape', () => {
+    // SUS (suspendu chez WimTech) : ni instance ni litige (décision du 04/12/2026)
+    for (const s of ['Envoyé à WimTech - MES', 'Envoyé à WimTech - REJ', 'Envoyé à WimTech - SUS', 'Annulé par WimTech', 'Annulé', 'Mise en service technique faite, non envoyée à WimTech'])
       expect(etat(racc({ 'État du dossier': s })).etat).toBe('clos');
-    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS' })).etat).toBe('litige');
     for (const e of ['Traitement Echec Qualification', 'Traitement Intervention Echouée', 'Traitement Echec Intervention'])
       expect(etat(racc({ 'Étape en cours': e, 'Date clôture intervention': '20/11/2026 10:00' })).etat).toBe('litige');
     // Point bloquant / PBC: being handled, en cours
@@ -70,7 +70,8 @@ describe('nouveau format Connect (27/11/2026, feuilles RACC et SAV)', () => {
     expect(etat(racc({ 'Étape en cours': 'Traitement Echec Qualification', 'En attente chez': 'Interne' })).etat).toBe('litige');
     expect(etat(racc({ 'Étape en cours': 'Qualification', 'Motif du refus de qualification': 'Client absent', 'En attente chez': 'Partenaire' })).etat).toBe('en cours');
     // Suspendu, clos, annulé : selon le statut, quel que soit « En attente chez »
-    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS', 'En attente chez': '' })).etat).toBe('litige');
+    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS', 'En attente chez': '' })).etat).toBe('clos');
+    expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - SUS', 'En attente chez': 'Interne' })).etat).toBe('clos');
     expect(etat(racc({ 'État du dossier': 'Envoyé à WimTech - MES', 'En attente chez': 'Interne' })).etat).toBe('clos');
     expect(etat(racc({ 'État du dossier': 'Annulé par WimTech', 'En attente chez': 'Partenaire' })).etat).toBe('clos');
     // SAV : inchangé (la règle par « En attente chez » ne concerne que le NA)

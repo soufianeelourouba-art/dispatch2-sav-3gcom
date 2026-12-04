@@ -113,11 +113,14 @@ export function etatOf(statut: string, newFormat?: { etape?: string; refus?: str
 
 /**
  * NA, Connect format of 2026-11-27: who the ticket waits for decides (manager's decision of 2026-12-01).
- * "Chez Partenaire" (us): instance; "chez Interne" (IAM): litige Connect; suspended (SUS): litige.
+ * "Chez Partenaire" (us): instance; "chez Interne" (IAM): litige Connect.
  * Closed and cancelled statuses stay closed. Without "En attente chez", the step rules of etatOf apply.
  * Replaces, for NA, the step rules of 2026-11-28 (point bloquant / PBC) and 2026-11-30 (Qualification + refus).
+ * "Envoyé à WimTech - SUS": suspended at WimTech, nothing left to do for us, neither instance nor litige:
+ * treated as closed (manager's decision of 2026-12-04; it was a litige Connect from 2026-12-01).
  */
 export function etatNa(statut: string, attenteChez: string, step: { etape?: string; refus?: string }): Etat {
+  if (/wimtech - sus\b/i.test(statut)) return 'clos';
   const byStatus = etatOf(statut, {});
   if (byStatus !== 'en cours') return byStatus;
   if (/interne/i.test(attenteChez ?? '')) return 'litige';
