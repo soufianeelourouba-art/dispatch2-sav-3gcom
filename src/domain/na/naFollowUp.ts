@@ -285,6 +285,17 @@ export type NaCategorie = 'instance' | 'litige_connect' | 'litige_orienteur';
 export const naCategorie = (r: { etat: string; followUp: { blocage?: Blocage | null } }): NaCategorie =>
   r.etat === 'litige' ? 'litige_connect' : r.followUp.blocage ? 'litige_orienteur' : 'instance';
 
+/**
+ * Blocking point still in force. Connect is the reference: when the latest import shows the ticket at our
+ * place ("chez Partenaire", instance), a blocking point declared before that import is over, and the ticket
+ * is an instance again (manager's decision of 2026-12-04). It stays in the ticket history. A blocking point
+ * declared after the latest import holds until the next one.
+ */
+export function activeBlocage(blocage: Blocage | null | undefined, etat: string, importedAt: string | null | undefined): Blocage | null {
+  if (!blocage) return null;
+  return etat === 'en cours' && importedAt && blocage.at < importedAt ? null : blocage;
+}
+
 // ---------------------------------------------------------------- follow-up document
 
 /** Firestore naFollowUps/{ref}: what the orienteurs typed for one Connect NA ticket. */

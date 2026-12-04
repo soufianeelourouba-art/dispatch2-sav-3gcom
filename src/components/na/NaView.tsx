@@ -168,7 +168,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
       'Suivi': r.etat === 'litige' ? LITIGE_STATE_LABELS[r.litigeState!] : NA_STAGE_LABELS[r.followUp.stage] + (r.recycled ? ' (recyclé)' : ''),
       'Motif litige': r.etat === 'litige' ? r.motif : '',
       'Catégorie': { instance: 'Instance', litige_connect: 'Litige Connect (chez IAM)', litige_orienteur: 'Litige orienteur (à renseigner sur Connect)' }[naCategorie(r)],
-      'Pas encore sur Connect': r.pendingConnect === 'nf' ? 'NF à clôturer' : r.pendingConnect === 'blocage' ? 'Litige à renseigner' : '',
+      'Pas encore sur Connect': r.pendingConnect === 'nf' ? 'NF à clôturer' : '',
       'Point bloquant': r.followUp.blocage ? BLOCAGE_CATEGORIE_LABELS[r.followUp.blocage.categorie] : '',
       'Motif du blocage': r.followUp.blocage ? `${r.followUp.blocage.label}${r.followUp.blocage.comment ? ` — ${r.followUp.blocage.comment}` : ''}` : '',
       'Secteur modifié': r.secteurNote ?? '',
@@ -262,7 +262,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
           className="w-full text-left flex flex-wrap items-center gap-x-4 gap-y-1 bg-amber-500 text-white rounded-2xl px-4 py-3 hover:bg-amber-600">
           <AlertTriangle className="w-5 h-5" />
           <b className="text-base">{fmt(total.nonRenseignes)} ticket(s) pas encore mis à jour sur Connect</b>
-          <span className="text-sm">litige ou NF saisi ici avant le dernier export, mais toujours chez nous dans Connect</span>
+          <span className="text-sm">NF saisi ici avant le dernier export, mais toujours chez nous dans Connect</span>
           <span className="ml-auto text-xs underline">Voir la liste</span>
         </button>
       )}
@@ -388,7 +388,7 @@ export const NaView: React.FC<{ currentUser: User }> = () => {
                       ? <span className="flex flex-col gap-0.5"><span className={`self-start px-2 py-0.5 rounded-full font-bold ${LITIGE_CHIP[r.litigeState!]}`}>{LITIGE_STATE_LABELS[r.litigeState!]}</span><span className="text-slate-500">{r.motif}</span></span>
                       : <span className="flex flex-col gap-0.5"><span className="flex items-center gap-1"><span className={`px-2 py-0.5 rounded-full font-semibold ${STAGE_CHIP[r.followUp.stage]}`}>{NA_STAGE_LABELS[r.followUp.stage]}</span>{r.recycled && <span className="text-emerald-700 font-semibold">recyclé</span>}</span>
                           {r.followUp.blocage && <span className="self-start px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold">Litige orienteur : {r.followUp.blocage.label}</span>}</span>}
-                    {r.pendingConnect && <span className="block mt-0.5 text-[11px] font-bold text-rose-600">{r.pendingConnect === 'nf' ? 'NF pas encore clôturé sur Connect' : 'Pas encore renseigné sur Connect'}</span>}
+                    {r.pendingConnect && <span className="block mt-0.5 text-[11px] font-bold text-rose-600">NF pas encore clôturé sur Connect</span>}
                   </td>
                   <td className="px-2 text-slate-700">{[r.followUp.cablage && `Câbl. ${r.followUp.cablage.name}`, r.followUp.realisable && `Réal. ${r.followUp.realisable.name}`].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-2 text-slate-500">{r.followUp.updatedAt ? `${new Date(r.followUp.updatedAt).toLocaleDateString('fr-FR')} · ${r.followUp.updatedBy}` : 'jamais'}</td>

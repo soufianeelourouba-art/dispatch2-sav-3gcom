@@ -20,7 +20,7 @@ import { DC_SECTORS } from '../src/domain/connect/sectorRules.js';
 import type { ConnectTicket } from '../src/domain/connect/connectTickets.js';
 import {
   BLOCAGE_CATEGORIE_LABELS, CABLE_CAPACITIES, LITIGE_ACTION_LABELS, blocageLabel, MAX_HISTORY, NA_MANUAL_STAGES, NA_STAGE_LABELS, NF_TYPE_LABELS,
-  canTake, emptyFollowUp, litigeMotif, litigeState, nfErrors, receptionSheet,
+  activeBlocage, canTake, emptyFollowUp, litigeMotif, litigeState, nfErrors, receptionSheet,
   type BlocageCategorie, type CableLine, type CablePose, type GpsPoint, type LitigeActionKind, type NaFollowUp, type NaHistoryEntry, type NaStage, type NaTeam, type NfReport,
 } from '../src/domain/na/naFollowUp.js';
 import type { NaDashboard, NaRow, NaTechnician } from '../src/domain/na/payload.js';
@@ -105,19 +105,20 @@ async function dashboard(user: User): Promise<NaDashboard> {
   const rows: NaRow[] = tickets
     .filter(t => isNa(t) && t.etat !== 'clos' && !t.horsZone && (ctx.scope === null || (t.secteur && ctx.scope.includes(t.secteur))))
     .map(t => {
-      const f = followUps.get(t.ref) ?? emptyFollowUp(t.ref);
+      const stored = followUps.get(t.ref) ?? emptyFollowUp(t.ref);
+      // Blocking point declared before the latest import while Connect shows the ticket at our place: over
+      const f = { ...stored, blocage: activeBlocage(stored.blocage, t.etat, meta?.importedAt) };
       return {
         ref: t.ref, dateReception: t.dateReception, statut: t.statut, etat: t.etat, etape: t.etape, attenteJours: t.attenteJours, attenteChez: t.attenteChez,
         reseau: t.reseau, operateur: t.operateur, adresse: t.adresse, dc: t.dc, secteur: t.secteur, secteurNote: t.correction === 'ticket' ? t.methode : null,
         sro: t.sro, pco: t.pco,
         motif: litigeMotif(t), gps: t.gps, loc: t.loc,
-        followUp: { ...f, blocage: f.blocage ?? null, history: f.history.slice(-30) },
+        followUp: { ...f, history: f.history.slice(-30) },
         litigeState: t.etat === 'litige' ? litigeState(f.litigeAction, now) : null,
         recycled: t.etat === 'en cours' && f.litigeAction?.kind === 'recyclage',
-        // Saved before the latest export, and Connect still shows the ticket at our place
+        // NF saved before the latest export, and Connect still shows the ticket at our place
         pendingConnect: !meta || t.etat !== 'en cours' ? null
-          : f.nf && (f.nfAt ?? '') < meta.importedAt ? 'nf'
-          : f.blocage && f.blocage.at < meta.importedAt ? 'blocage' : null,
+          : f.nf && (f.nfAt ?? '') < meta.importedAt ? 'nf' : null,
       };
     });
   const open = rows.map(r => ({ ref: r.ref, secteur: r.secteur, etat: r.etat, stage: r.followUp.stage, litigeState: r.litigeState }));

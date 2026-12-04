@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  articleQuantities, cableTotal, canTake, emptyFollowUp, lineLength, litigeMotif, litigeState, nfErrors, nfWarnings, receptionSheet,
+  activeBlocage, articleQuantities, cableTotal, naCategorie, canTake, emptyFollowUp, lineLength, litigeMotif, litigeState, nfErrors, nfWarnings, receptionSheet,
   type CableLine, type NfReport,
 } from './naFollowUp';
 import { casaDay, orienteurActivity, teamActivity } from './activity';
@@ -61,6 +61,18 @@ describe('litiges NA', () => {
     expect(litigeMotif({ debrief: 'PCO Saturé', motifOC: 'x' })).toBe('PCO Saturé');
     expect(litigeMotif({ debrief: '', motifOC: 'Client injoignable' })).toBe('Client injoignable');
     expect(litigeMotif({ statut: 'Traitement IAM Qualification NOK' })).toBe('Échec qualification');
+  });
+  it('point bloquant : levé par un import Connect qui montre le ticket chez nous (décision du 04/12)', () => {
+    const b = { categorie: 'technique' as const, motif: 'sortie_pco', label: 'Sortie PCO à réaliser', comment: '', by: 'M', at: '2026-12-02T12:24:41Z' };
+    const imp = '2026-12-04T09:27:33Z';
+    // Déclaré avant l'import, Connect le montre chez Partenaire : résolu, le ticket redevient une instance
+    expect(activeBlocage(b, 'en cours', imp)).toBeNull();
+    expect(naCategorie({ etat: 'en cours', followUp: { blocage: activeBlocage(b, 'en cours', imp) } })).toBe('instance');
+    // Déclaré après le dernier import : litige orienteur jusqu'au prochain import
+    expect(activeBlocage({ ...b, at: '2026-12-04T10:00:00Z' }, 'en cours', imp)).toEqual({ ...b, at: '2026-12-04T10:00:00Z' });
+    // Chez IAM : litige Connect, le blocage reste affiché
+    expect(activeBlocage(b, 'litige', imp)).toEqual(b);
+    expect(activeBlocage(null, 'en cours', imp)).toBeNull();
   });
 });
 
